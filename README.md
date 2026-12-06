@@ -25,10 +25,10 @@ It is an experimental fork, not an official release.
 The portable satellite changes address upstream
 [issue 922](https://github.com/RadioFoundry/RadioFoundry/issues/922) and
 [issue 944](https://github.com/RadioFoundry/RadioFoundry/issues/944).
-Host tests and an MD-UV380 firmware build passed. Fixed-position satellite prediction was reported working on the
-radio; the newer pass-list refresh, combined-build Winlink regression, and Windows USB GPS helper remain untested on
-the radio. The firmware image does not include the stock AMBE codec; use an installer that preserves or supplies the
-radio's codec.
+Host tests and an MD-UV380 firmware build passed. Satellite prediction was reported working on the radio after correcting
+UTC and selecting Auto; the position source and operation without a computer still need verification. The newer
+pass-list refresh, combined-build Winlink regression, and Windows USB GPS helper remain untested on the radio. The
+firmware image does not include the stock AMBE codec; use an installer that preserves or supplies the radio's codec.
 
 For setup, see [Satellite tracking](docs/user/18-satellite.md) and
 [USB network mode](docs/user/15-usb-network.md). This work builds on the contributions of the RadioFoundry authors
