@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 pumatrax
 #include "config.h"
 #include <string.h>
 #include "ui_nav.h"
@@ -23,6 +24,7 @@ static satellite_ui_record_t pass_record;
 static uint16_t pass_tle_age_days;
 static bool pass_tle_age_available;
 static uint32_t pass_tle_age_generation;
+static uint32_t pass_refresh_ms;
 static uint32_t stale_warning_generation;
 static uint16_t stale_warning_mask;
 
@@ -438,6 +440,11 @@ void ui_satellite_passes_tick(void)
 		return;
 	uint8_t status, total, passes;
 	ui_svc_satellite_scan_state(&status, NULL, &total, &passes);
+	if (total != 0u && status != RADIO_SAT_SCAN_RUNNING &&
+	    (uint32_t)(ui_st.now_ms - pass_refresh_ms) >= 60000u) {
+		pass_refresh_ms = ui_st.now_ms;
+		ui_svc_satellite_scan(true);
+	}
 	if (status == RADIO_SAT_SCAN_COMPLETE && total != 0u && passes != 0u) {
 		if (frame->focus == 0u) {
 			frame->focus = 1u;
@@ -557,6 +564,7 @@ static void satellite_passes_enter(void)
 {
 	pass_tle_age_available = false;
 	pass_tle_age_days = 0u;
+	pass_refresh_ms = ui_st.now_ms;
 	ui_svc_satellite_scan(true);
 }
 

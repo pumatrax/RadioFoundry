@@ -14,6 +14,8 @@ It is an experimental fork, not an official release.
 
 - **Portable satellite tracking:** enter and save a fixed altitude alongside latitude and longitude. Enter UTC date
   and time on the radio; the clock advances while it is powered on and must be set again after a restart.
+- **Pass-list refresh:** while the satellite list stays open, countdowns update and expired predictions are
+  periodically refreshed.
 - **Windows position helper:** send computer UTC and either fixed coordinates or a serial GPS receiver's position
   over USB network mode while the browser's radio controls and audio remain available. The helper does not save
   its coordinates on the radio.
@@ -23,9 +25,10 @@ It is an experimental fork, not an official release.
 The portable satellite changes address upstream
 [issue 922](https://github.com/RadioFoundry/RadioFoundry/issues/922) and
 [issue 944](https://github.com/RadioFoundry/RadioFoundry/issues/944).
-Host tests and an MD-UV380 firmware build passed. On-radio satellite, Winlink regression, and Windows USB GPS helper
-testing remain outstanding. The firmware image does not include the stock AMBE codec; use an installer that preserves
-or supplies the radio's codec.
+Host tests and an MD-UV380 firmware build passed. Fixed-position satellite prediction was reported working on the
+radio; the newer pass-list refresh, combined-build Winlink regression, and Windows USB GPS helper remain untested on
+the radio. The firmware image does not include the stock AMBE codec; use an installer that preserves or supplies the
+radio's codec.
 
 For setup, see [Satellite tracking](docs/user/18-satellite.md) and
 [USB network mode](docs/user/15-usb-network.md). This work builds on the contributions of the RadioFoundry authors

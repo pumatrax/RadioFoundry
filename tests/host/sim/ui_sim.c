@@ -2344,6 +2344,8 @@ static bool sim_satellite_path_pending;
 static bool sim_satellite_los_pending;
 static bool sim_satellite_future_pass;
 static bool sim_satellite_empty;
+static bool sim_satellite_refresh_test;
+static uint8_t sim_satellite_scan_requests;
 static uint16_t sim_satellite_tle_age_days;
 static uint32_t sim_satellite_test_id_offset;
 static const char *const sim_satellite_names[] = { "ISS", "NOAA 19", "SO-50", "AO-91", "AO-123" };
@@ -2460,7 +2462,11 @@ void ui_svc_satellite_arm(void) { }
 
 bool ui_svc_satellite_scan(bool enabled)
 {
-	(void)enabled;
+	if (enabled && sim_satellite_refresh_test) {
+		sim_satellite_scan_requests++;
+		if (sim_satellite_scan_requests > 1u)
+			sim_satellite_predicting = sim_satellite_scan_requests == 2u;
+	}
 	return true;
 }
 
@@ -2735,6 +2741,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_satellite_los_pending = false;
 	sim_satellite_future_pass = false;
 	sim_satellite_empty = false;
+	sim_satellite_refresh_test = false;
+	sim_satellite_scan_requests = 0u;
 	sim_satellite_tle_age_days = 1u;
 	memset(&satellite_view, 0, sizeof satellite_view);
 #endif
@@ -3972,6 +3980,10 @@ static bool run_token(char *t, char *err, size_t len)
 #if CONFIG_SATELLITE_TLE
 	if (strcmp(t, "satempty") == 0) {
 		sim_satellite_empty = true;
+		return true;
+	}
+	if (strcmp(t, "satrefresh") == 0) {
+		sim_satellite_refresh_test = true;
 		return true;
 	}
 	if (strcmp(t, "satagestale") == 0) {

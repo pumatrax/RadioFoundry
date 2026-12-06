@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 pumatrax
 #include <stdio.h>
 #include <string.h>
 #include "position/position.h"
@@ -365,6 +366,9 @@ static void test_scan_result_keeps_rank_and_record_index_together(void)
 	service.scan_results[1] = satellite_pass_summary_set_aos_remainder(service.scan_results[1], 40u);
 	CHECK(satellite_service_scan_result(&service, 0u, &packed, &aos_s));
 	CHECK(satellite_pass_summary_index(packed) == 1u && aos_s == 2000);
+	CHECK(satellite_pass_eta_minutes(aos_s, 0) == 34u);
+	CHECK(satellite_pass_eta_minutes(aos_s, 60) == 33u);
+	CHECK(satellite_pass_eta_minutes(aos_s, 2000) == 0u);
 	CHECK(satellite_service_scan_result(&service, 1u, &packed, &aos_s));
 	CHECK(satellite_pass_summary_index(packed) == 0u && aos_s == 1000);
 	service.scan_results[0] = satellite_pass_summary_set_aos_remainder(

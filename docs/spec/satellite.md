@@ -69,7 +69,8 @@ position marker; do not restart the path for observer-position drift. Resume pre
 upcoming arc can be shown.
 
 The completed pass list is cached for five minutes. Returning from a satellite details screen reuses the same results
-while that cache is fresh; an expired or absent cache starts a new scan.
+while that cache is fresh; an expired or absent cache starts a new scan. While the pass list remains open, it checks
+once per minute for an expired cache and requests a new scan. It shows prediction progress while the scan runs.
 
 ## 3. Doppler compensation
 
