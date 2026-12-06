@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 pumatrax
 """The firmware's translations (docs/dev/translating.md): the strings the radio shows, marked in core/ with
 TR(KEY, "English"), TRN(KEY, "English") or TRX(KEY, "English") (never translated), and one gettext catalog per
 language in core/ui/lang/<code>.po, an entry per key (its msgctxt).
@@ -562,6 +563,7 @@ def write_po(path, headers, entries, refs):
     out = ["# SPDX-License-Identifier: MIT",
     # REUSE-IgnoreEnd
            "# Copyright (c) 2026 The RadioFoundry Authors",
+           "# Copyright (c) 2026 pumatrax",
            "#",
            "# The radio's strings in %s (%s; docs/dev/translating.md). Kept in step with the source by"
            % (headers.get("X-Language-Name", code), code),

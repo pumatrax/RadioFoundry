@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 pumatrax -->
 
 # Packet layer
 
@@ -63,6 +64,9 @@ transmission.
 | Queue | 2 frames | 4 frames |
 | Tones | 512 bytes (4096 symbols, 3.4 s) | 768 bytes (6144 symbols, 5.1 s) |
 | Host output ring | 512 bytes (256 without `PACKET_RX`) | 1024 bytes |
+
+APRS may queue at most two frames, with a combined length of `AX25_FRAME_MAX + 144` bytes. TNC frames use the
+remaining queue slots.
 
 With the TNC, two frames of 256 bytes of information and no digipeaters (274 bytes with the FCS, at most 2630
 symbols stuffed) fit after a 300 ms TXDELAY (360 symbols). A received 256-byte frame escaped is up to 547 bytes.
@@ -165,10 +169,10 @@ away (aprs.md 5.3).
 
 ## 7. Host output
 
-The KISS bytes for the host (`packet_host_output`) come from one ring: received frames as DATA, and APRS's
-SetHardware 'G' lines. It is on while the KISS setting is (`packet_host_set`). A frame that doesn't fit is dropped
-whole and counted in `host_dropped`; the host retries. The host link sends the ring on the serial or UDP port, the
-network services on TCP (`tcp-services.md`).
+The host output ring stores whole unencoded frames: received frames as DATA, and APRS's SetHardware 'G' lines. It is
+on while the KISS setting is (`packet_host_set`). A frame that doesn't fit is dropped whole and counted in
+`host_dropped`; the host retries. `packet_host_output` encodes bytes for the serial or UDP port;
+`packet_host_frame_take` gives network services whole frames unless serial output has begun one (`tcp-services.md`).
 
 ## 8. Views and locking
 

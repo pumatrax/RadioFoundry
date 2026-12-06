@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 pumatrax
 // APRS on FM (aprs.h, aprs_int.h): APRS's side of AX.25, a source of the packet layer (core/packet). Who we are (the
 // callsign), our packets (position, status, messages with acks), the host's frames in APRS mode and APRS-IS lines on
 // the host port, and what is heard (station list, messages to us, digipeater, iGate). The layer queues and sends the
@@ -343,7 +344,7 @@ static uint8_t rf_block(void)
 }
 
 // An AX.25 UI frame from us into the packet layer's queue (lock held); path: a comma list or "" / NULL
-static bool queue_frame(const char *path, const char *info, size_t n)
+static bool queue_frame(const char *path, const char *info, size_t n, bool retry)
 {
 	if (!aprs_s.me_ok) {
 		return false;
@@ -368,7 +369,13 @@ static bool queue_frame(const char *path, const char *info, size_t n)
 	f.info = (const uint8_t *)info;
 	f.info_len = (uint16_t)n;
 	size_t len = ax25_encode(&f, aprs_s.frame, sizeof(aprs_s.frame));
-	if (len == 0 || !packet_send(PACKET_SRC_APRS, aprs_s.frame, len, aprs_s.now)) {
+	if (len == 0) {
+		return false;
+	}
+	if (!packet_send(PACKET_SRC_APRS, aprs_s.frame, len, aprs_s.now)) {
+		if (!retry) {
+			aprs_s.v.txq_dropped++;
+		}
 		return false;
 	}
 	aprs_changed();
@@ -379,6 +386,7 @@ static bool queue_frame(const char *path, const char *info, size_t n)
 static bool queue_raw(const uint8_t *frame, size_t n)
 {
 	if (!packet_send(PACKET_SRC_APRS, frame, n, aprs_s.now)) {
+		aprs_s.v.txq_dropped++;
 		return false;
 	}
 	aprs_changed();
@@ -452,7 +460,7 @@ bool aprs_ax25_beacon(const position_fix_t *f, bool rf)
 		return false;
 	}
 	note_info(n);
-	if (rf && aprs_s.block == APRS_OK && queue_frame(aprs_path_text(aprs_s.cfg.path), aprs_s.info, n)) {
+	if (rf && aprs_s.block == APRS_OK && queue_frame(aprs_path_text(aprs_s.cfg.path), aprs_s.info, n, false)) {
 		any = true;
 	}
 	if (aprs_s.cfg.to_is && aprs_s.cfg.kiss && aprs_s.me_ok) {
@@ -600,6 +608,9 @@ void aprs_ax25_tick(uint32_t now_ms)
 		aprs_s.host_refill_ms = now_ms;
 	}
 #if CONFIG_APRS_RX
+	aprs_dedup_expire(&aprs_s.dedup_gate, now_ms, APRS_DEDUP_MS);
+	aprs_dedup_expire(&aprs_s.dedup_digi, now_ms, APRS_DEDUP_MS);
+	aprs_dedup_expire(&aprs_s.dedup_is, now_ms, APRS_DEDUP_MS);
 	bool expired = false;
 	for (uint8_t i = 0; i < aprs_s.nst; i++) {
 		if (aprs_s.st[i].has_pos && now_ms - aprs_s.st[i].pos_ms >= STATION_POS_MS) {
@@ -638,7 +649,7 @@ void aprs_ax25_service(void)
 		return;
 	}
 	size_t n = aprs_build_message(aprs_s.out.to, aprs_s.out.text, aprs_s.out.msgno, aprs_s.info, sizeof(aprs_s.info));
-	if (n != 0 && queue_frame(aprs_path_text(aprs_s.cfg.path), aprs_s.info, n)) {
+	if (n != 0 && queue_frame(aprs_path_text(aprs_s.cfg.path), aprs_s.info, n, true)) {
 		own_to_is(aprs_s.info, n);
 		aprs_s.out.tries++;
 		aprs_s.out.next_ms = aprs_s.now + (MSG_RETRY_MS << (aprs_s.out.tries - 1u));
@@ -655,6 +666,8 @@ static void addr_text(const ax25_addr_t *x, char *out)
 {
 	ax25_addr_format(x, false, out);
 }
+
+_Static_assert(sizeof(aprs_station_t) <= 60u, "aprs_station_t has padding again");
 
 static aprs_station_t *station_find(const char *call)
 {
@@ -839,7 +852,7 @@ static void message_in(const ax25_frame_t *f, const aprs_parsed_t *p)
 	if (p->msgno[0] != '\0' && aprs_s.block == APRS_OK) {
 		size_t n = aprs_build_ack(from, p->msgno, false, aprs_s.info, sizeof(aprs_s.info));
 		if (n != 0) {
-			queue_frame(aprs_path_text(aprs_s.cfg.path), aprs_s.info, n);
+			queue_frame(aprs_path_text(aprs_s.cfg.path), aprs_s.info, n, false);
 		}
 	}
 }
@@ -923,7 +936,7 @@ bool aprs_send_status(const char *text)
 {
 	LOCK();
 	size_t n = aprs_build_status(text, aprs_s.info, sizeof(aprs_s.info));
-	bool ok = n != 0 && aprs_s.block == APRS_OK && queue_frame(aprs_path_text(aprs_s.cfg.path), aprs_s.info, n);
+	bool ok = n != 0 && aprs_s.block == APRS_OK && queue_frame(aprs_path_text(aprs_s.cfg.path), aprs_s.info, n, false);
 	if (n != 0) {
 		own_to_is(aprs_s.info, n);
 	}
@@ -1132,7 +1145,7 @@ void aprs_host_is_line(const char *line, size_t n, uint32_t now_ms)
 		aprs_igate_env_t env = { heard_direct, heard_rf, NULL };
 		size_t len;
 		if (aprs_igate_is_to_rf(&aprs_s.dedup_is, line, n, &aprs_s.me, &env, now_ms, aprs_s.info, sizeof(aprs_s.info), &len) &&
-		    queue_frame(NULL, aprs_s.info, len)) {
+		    queue_frame(NULL, aprs_s.info, len, false)) {
 			aprs_s.v.is_to_rf++;
 			aprs_changed();
 		}

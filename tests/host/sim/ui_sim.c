@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 pumatrax
 // The UI host simulator (ui_sim.h). Everything core/ui needs from the firmware is simulated here: the board
 // descriptor, hal_millis, the radio core (radio_get_view / radio_req_*), the codeplug, the host link and the
 // services other packages own (ui_svc.h; the settings store is the weak one from ui_svc_stub.c).
 //
 // Script tokens (separated by spaces):
 //   up down left right ok back quick ctx 0..9 tt mon user1..user4 emerg enc+ enc-   a short press (counted);
-//   powerkey zone+ zone- scankey skipkey monkey lockkey cbkey homekey dualkey abkey: what a reassigned side key sends
+//   powerkey zone+ zone- scankey skipkey monkey splitkey lockkey cbkey homekey dualkey abkey: what a reassigned side key sends
 //   long:<key>          a long press (counted)
 //   ptt / ptt:<ms>      PTT pressed for 1 s / ms (counted); pttdown ... pttup holds it
 //   mondown ... monup   the monitor key held (FM: the squelch held open)
@@ -506,6 +507,23 @@ board_t board = {
 static uint32_t now_ms = 1000;
 uint32_t hal_millis(void) { return now_ms; }
 uint32_t sim_now(void) { return now_ms; }
+#if CONFIG_POSITION && CONFIG_SATELLITE_TLE
+static uint32_t sim_utc_date, sim_utc_time;
+static bool sim_utc_valid;
+bool ui_svc_utc_get(uint32_t *date, uint32_t *time)
+{
+	*date = sim_utc_date;
+	*time = sim_utc_time;
+	return sim_utc_valid;
+}
+bool ui_svc_utc_set(uint32_t date, uint32_t time)
+{
+	sim_utc_date = date;
+	sim_utc_time = time;
+	sim_utc_valid = true;
+	return true;
+}
+#endif
 
 // Stand-ins for firmware pieces core/ui calls
 static bool hotspot_on;
@@ -1430,6 +1448,8 @@ static void load_channel(void)
 	view.power = board.power_default;
 	view.temp = 0;
 	view.temporary = false;
+	view.split = RADIO_SPLIT_OFF;
+	view.split_ok = !ch_saved.rx_only && ch_saved.tx_hz != 0 && ch_saved.tx_hz != ch_saved.rx_hz;
 	view.squelch = 5;
 	temp_target = 0;
 	view.dmr.hear_all_latch = false;	// the latch ends with the channel, as in the radio core
@@ -1504,6 +1524,8 @@ static void sim_vfo(bool on)
 		view.channel_number = 0;
 		view.temp = 0;		// the VFO has no temporary changes
 		view.temporary = false;
+		view.split = RADIO_SPLIT_OFF;
+		view.split_ok = false;
 		temp_target = 0;
 		default_target();
 		changed();
@@ -1627,6 +1649,7 @@ void radio_req_clear_temporary(void)
 	view.squelch = 5;
 	view.temp = 0;
 	view.temporary = false;
+	view.split = RADIO_SPLIT_OFF;
 	view.dmr.active = view.ch.mode == RADIO_MODE_DMR;
 	view.dmr.cc = view.dmr.rx_cc = view.ch.color_code;
 	view.dmr.ts = view.ch.timeslot;
@@ -1652,6 +1675,20 @@ void radio_req_tone(uint8_t which, subtone_t tone)
 	if (which & RADIO_TONE_RX) view.ch.rx_tone = tone;
 	if (!view.vfo)
 		set_temp((which & RADIO_TONE_TX ? RADIO_TEMP_TX_TONE : 0) | (which & RADIO_TONE_RX ? RADIO_TEMP_RX_TONE : 0));
+	changed();
+}
+// Talkaround and reverse, frequencies only (the radio core's tones are tested in radioCoreTest)
+void radio_req_split(uint8_t split)
+{
+	to_selected();
+	if (view.vfo || !view.split_ok || split >= RADIO_SPLIT_COUNT || view.state == RS_TX || view.hotspot ||
+	    (split == RADIO_SPLIT_REVERSE && view.ch.mode == RADIO_MODE_DMR))
+		return;
+	retune();
+	view.split = split;
+	view.ch.rx_hz = split == RADIO_SPLIT_REVERSE ? ch_saved.tx_hz : ch_saved.rx_hz;
+	view.ch.tx_hz = split == RADIO_SPLIT_OFF ? ch_saved.tx_hz : ch_saved.rx_hz;
+	view.temporary = view.temp != 0 || split != RADIO_SPLIT_OFF;
 	changed();
 }
 void radio_req_reply_cancel(void) { view.dmr.reply_active = false; reply_until = 0; default_target(); changed(); }
@@ -2035,7 +2072,6 @@ bool ui_svc_roam(uint8_t cmd)
 	case RROAM_ZONE_TOGGLE: r->zone_on = !r->zone_on; break;
 	case RROAM_NOW:
 		if (r->state != RROAM_STATE_OFF) {
-			r->searches++;
 			r->roams++;
 			r->state = RROAM_STATE_WATCH;
 		}
@@ -2174,6 +2210,7 @@ static void sim_tune(int pane)
 		view.squelch = k->squelch;
 		view.temp = k->temp;
 		view.temporary = k->temporary;
+		view.split = k->split;
 		view.dmr.hear_all_latch = k->dmr.hear_all_latch;
 		temp_target = sim_keep_target[pane];
 		default_target();
@@ -2674,6 +2711,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_gps = SIM_GPS_NONE;
 	board.bands = bands;
 	board.band_count = sizeof bands / sizeof bands[0];
+	board.power_count = sizeof power_names / sizeof power_names[0];
+	board.power_default = 4;
 	power.supply_mv = NULL;
 	board.variant_mismatch = NULL;
 	// The MD-9600's panel names its QUICK and CONTEXT keys in the hints
@@ -2777,6 +2816,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_POS_SOURCE, 0);
 	ui_svc_setting_set(UI_SET_POS_FIXED_LAT, 0);
 	ui_svc_setting_set(UI_SET_POS_FIXED_LON, 0);
+	ui_svc_setting_set(UI_SET_POS_FIXED_ALT, INT16_MIN);
+#if CONFIG_POSITION && CONFIG_SATELLITE_TLE
+	sim_utc_valid = false;
+#endif
 	ui_svc_setting_set(UI_SET_POS_DMR_CALLS, 0);
 	ui_svc_setting_set(UI_SET_LONG_PRESS_MS, 600);	// settings a flow changes start from their defaults
 	ui_svc_setting_set(UI_SET_AUTO_LOCK_S, 0);
@@ -2843,6 +2886,7 @@ static const struct { const char *name; uint8_t action; } keys[] = {
 	{ "labelkey", ACT_TALK_LABEL },
 	{ "skipkey", ACT_SCAN_SKIP },
 	{ "monkey", ACT_MONITOR_TOGGLE },
+	{ "splitkey", ACT_SPLIT },
 	{ "volkey", ACT_VOLUME },
 	{ "0", ACT_DIGIT_0 }, { "1", ACT_DIGIT_1 }, { "2", ACT_DIGIT_2 }, { "3", ACT_DIGIT_3 }, { "4", ACT_DIGIT_4 },
 	{ "5", ACT_DIGIT_5 }, { "6", ACT_DIGIT_6 }, { "7", ACT_DIGIT_7 }, { "8", ACT_DIGIT_8 }, { "9", ACT_DIGIT_9 },
@@ -2852,7 +2896,7 @@ static bool on_map(uint8_t action, bool lng)
 {
 	if ((action >= ACT_POWER && action <= ACT_VOLUME) || action == ACT_VFO_TOGGLE || action == ACT_DUAL_WATCH ||
 	    action == ACT_AB || action == ACT_TALK_TARGET || action == ACT_TALK_LABEL ||
-	    action == ACT_SCAN_SKIP || action == ACT_MONITOR_TOGGLE)
+	    action == ACT_SCAN_SKIP || action == ACT_MONITOR_TOGGLE || action == ACT_SPLIT)
 		// any side key can be set to send these; the few-key map has none, but a radio with side keys and no QUICK key
 		// is the case the key lock needs on it
 		return board.side_key_count != 0 || cur_map == SIM_MAP_F;
@@ -3018,6 +3062,8 @@ static bool check(const char *kv, char *err, size_t len)
 #endif
 	else if (strcmp(key, "longpress") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.long_press_ms);
 	else if (strcmp(key, "monitor") == 0) snprintf(got, sizeof got, "%u", view.monitor);
+	else if (strcmp(key, "split") == 0) snprintf(got, sizeof got, "%u", view.split);	// RADIO_SPLIT_*
+	else if (strcmp(key, "txhz") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.ch.tx_hz);
 	else if (strcmp(key, "beeps") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.beeps);
 	else if (strcmp(key, "beep") == 0) snprintf(got, sizeof got, "%u", sim_rec.last_beep);	// ui_beep_t
 	else if (strcmp(key, "vibes") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.vibes);
@@ -3098,9 +3144,15 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "aprs_smart") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.smart);
 	else if (strcmp(key, "aprs_via") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.via);
 	else if (strcmp(key, "pos_source") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_SOURCE));
+#if CONFIG_POSITION && CONFIG_SATELLITE_TLE
+	else if (strcmp(key, "utc_valid") == 0) snprintf(got, sizeof got, "%u", sim_utc_valid);
+	else if (strcmp(key, "utc_date") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_utc_date);
+	else if (strcmp(key, "utc_time") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_utc_time);
+#endif
 	else if (strcmp(key, "aprs_power") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.power);
 	else if (strcmp(key, "aprs_path") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.path);
 	else if (strcmp(key, "aprs_ssid") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.ssid);
+	else if (strcmp(key, "pos_alt") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_FIXED_ALT));
 	else if (strcmp(key, "pos_lat") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_FIXED_LAT));
 	else if (strcmp(key, "pos_lon") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_FIXED_LON));
 	else if (strcmp(key, "pos_dmrgps") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_DMR_CALLS));
@@ -3978,6 +4030,14 @@ static bool run_token(char *t, char *err, size_t len)
 		changed();
 		advance(200);
 		return true;
+	}
+	if (strcmp(t, "powercfg") == 0 && arg != NULL) {	// powercfg:<count>,<default>
+		unsigned n = 0, d = 0;
+		if (sscanf(arg, "%u,%u", &n, &d) == 2 && n > 0 && n <= sizeof power_names / sizeof power_names[0]) {
+			board.power_count = (uint8_t)n;
+			board.power_default = (uint8_t)d;
+			return true;
+		}
 	}
 	if (strcmp(t, "expect") == 0 && arg != NULL)
 		return check(arg, err, len);

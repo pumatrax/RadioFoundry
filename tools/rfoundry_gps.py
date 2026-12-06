@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 pumatrax
 """rfoundry_gps: the radio's GPS fix on the host, over USB network or PPP (docs/spec/tcp-services.md 5.1). Asks the
 radio's /ws for fixes and prints each as it comes, once a second: as the radio's JSON, as NMEA (GGA and RMC), or as
 NMEA to a UDP port for gpsd or a mapping program. It asks for the status only on a zone or channel change, so the
@@ -39,7 +40,7 @@ def nmea(body):
     return f"${body}*{cs:02X}\r\n"
 
 
-def _coord(deg, width, pos, neg):
+def nmea_coord(deg, width, pos, neg):
     """ddmm.mmmmm (width 2) or dddmm.mmmmm (width 3) and its hemisphere"""
     a = abs(deg)
     d = int(a)
@@ -60,8 +61,8 @@ def fix_to_nmea(fix, now=None):
     if hh * 3600 + mm * 60 + ss - (now.hour * 3600 + now.minute * 60 + now.second) > 12 * 3600:
         date -= datetime.timedelta(days=1)
     t = f"{hh:02d}{mm:02d}{ss:02d}.00"
-    lat, ns = _coord(float(fix["lat"]), 2, "N", "S")
-    lon, ew = _coord(float(fix["lon"]), 3, "E", "W")
+    lat, ns = nmea_coord(float(fix["lat"]), 2, "N", "S")
+    lon, ew = nmea_coord(float(fix["lon"]), 3, "E", "W")
     hdop = f"{fix['hdop']:.1f}" if "hdop" in fix else ""
     alt = f"{fix['alt_m']:.1f},M" if "alt_m" in fix else ","
     gga = nmea(f"GPGGA,{t},{lat},{ns},{lon},{ew},1,{int(fix.get('sats', 0)):02d},{hdop},{alt},,M,,")

@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 pumatrax -->
 
 # Position
 
@@ -39,14 +40,19 @@ Position source (setting: Auto, GPS, Computer, Fixed):
 | Computer | host NMEA: `position_nmea(..., gps = false)` | the same |
 | Fixed | the settings: latitude, longitude, altitude | position only |
 
-- Auto takes a GPS fix younger than 60 s (`POSITION_STALE_MS`), else a configured fixed position, else a host fix
-  younger than 60 s. This lets a saved location remain in use while GPS acquires a lock.
+- Auto takes a GPS fix younger than 60 s (`POSITION_STALE_MS`), else a fresh host fix, else a configured fixed
+  position.
 - Satellite prediction uses the selected source when it has coordinates and altitude, then falls back to an
-  altitude-bearing fixed position if that source is unavailable. It obtains date and UTC independently from a fresh
-  GPS or host NMEA stream. RMC date and GGA/RMC time components are retained even when a sentence reports no position
-  fix, so a saved fixed coordinate can be used while the receiver acquires a fix.
-- Host fixes and their UTC are not saved across a restart. The host must send fresh position, altitude and date/time
-  sentences again; a fixed position still needs fresh UTC for satellite prediction.
+  altitude-bearing fixed position if that source is unavailable. In Auto it prefers GPS, then an altitude-bearing
+  fixed position, then a fresh altitude-bearing host fix. A fixed position without altitude does not hide a host fix
+  that has altitude.
+- Satellite UTC is a volatile running clock, independent of the selected coordinate source. A valid GPS RMC sets it;
+  host RMC sets it while no valid GPS RMC has arrived in 60 s. Manual entry sets it immediately; the next eligible
+  RMC synchronizes it again. It advances from the monotonic timer even after the input stops, and is cleared on restart.
+  The radio task advances it regularly across timer wraps. Two-digit years are 1980-2079; after that range UTC is
+  unavailable rather than wrapping into 1980.
+- Host positions are not saved across a restart. A fixed position persists, but UTC must be set or synchronized
+  again after every restart.
 - **Save GPS position** in Settings > Location copies the current fresh board fix into the fixed-position settings.
   In Auto, that saved coordinate is used after fresh GPS and host fixes are unavailable, including while GPS acquires
   a fix after startup. Saving requires a current GPS fix and does not change the selected source.
@@ -131,14 +137,17 @@ Settings > Location, with `CONFIG_POSITION`:
 | Save GPS position | copies the current fresh board fix to the fixed position (`CONFIG_GPS` only) |
 | Send in DMR calls | on: our position goes into every DMR voice call. Off: only on channels whose codeplug setting asks for it ([dmr-voice.md](dmr-voice.md) 3.1). "DMR position: not in this build" without `CONFIG_DMR_GPS` |
 
-Fixed position (`fixed-pos`, `ui_position.c`). Rows: Latitude and Longitude ("Not set" while both are 0). OK opens an
+Fixed position (`fixed-pos`, `ui_position.c`). Latitude and Longitude say "Not set" while both are 0. OK opens an
 editor in decimal degrees to 4 places (about 11 m): the digits fill `DD.DDDD` or `DDD.DDDD` from the left (a
 longitude's first digit of 2-9 gets its leading zero by itself), a digit that would pass 90 or 180 degrees is refused
 with a toast, Up / Down or the knob switch N / S or E / W, BACK takes the last digit back (with none typed it closes
 the editor unchanged), OK saves with the places not typed as zeros. The editor starts with the stored value shown;
 the first digit starts over.
 
-The altitude and the ambiguity are set over the debug link.
+Alt is the fixed altitude in meters, -32767 to 32767; the unset value is distinct from zero. Type digits, use
+Up / Down to change sign, and press OK. With satellite tracking built, UTC date and UTC time are six-digit
+`DDMMYY` and `HHMMSS` fields. Both must be entered before a previously unset clock starts. Invalid dates and times
+are refused. The ambiguity is set over the debug link.
 
 ## 7. Debug link
 
@@ -150,6 +159,8 @@ APRS or not:
 | `pos.built`, `pos.host_built` | 1, and whether the host half is built |
 | `pos.src` | none, gps, host, fixed |
 | `pos.lat`, `pos.lon`, `pos.err_m`, `pos.age_s` | the position a DMR report would carry now |
+| `set.pos_alt_m` | fixed altitude in meters, -32768 when unset |
+| `pos.utc_valid`, `pos.utc_date`, `pos.utc_time` | clock validity and, when valid, `DDMMYY` and `HHMMSS` (`CONFIG_SATELLITE_TLE`) |
 | `pos.gps_heard`, `pos.gps_fix`, `pos.gps_sats` | the board GPS (`CONFIG_GPS`) |
 | `set.aprs_pos_src`, `set.aprs_dmr_gps`, `set.pos_ambiguity`, `set.pos_lat`, `set.pos_lon` | the settings (the settings part of the view, `aprs_set`) |
 | `pos.gps_present`, `pos.gps_on` | in `aprs_set`, after the settings (the `aprs` part is full on radios with APRS receive): the module was heard; it is powered and listened to now (`board_t.gps`, `CONFIG_GPS`) |

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 pumatrax
 // The packet layer (docs/spec/packet.md): AX.25 frames between the air, the host's KISS port and the protocols that use
 // them. It owns the frame queue, the transmission the radio core keys (packet_tx_*), the receive path (the AFSK
 // demodulator on the FM receive audio, packet_rx_*) and the KISS bytes for the host (packet_host_*). Its clients are
@@ -124,6 +125,8 @@ void packet_host_all(bool all);
 bool packet_host_emit(uint8_t type, const uint8_t *data, size_t n);
 // KISS-encoded bytes for the host: copies up to max, returns the count (0 = nothing waiting)
 size_t packet_host_output(uint8_t *out, size_t max);
+// Take one unencoded frame, unless the serial output has already begun sending it.
+size_t packet_host_frame_take(uint8_t *out, size_t max);
 
 // In a 2 m, 1.25 m or 70 cm amateur band, and in a band the board transmits in: the checks every source applies to
 // where it transmits (docs/spec/aprs.md 3)
@@ -179,6 +182,7 @@ void packet_rx_release(void);
 #else
 static inline void packet_host_set(bool on) { (void)on; }
 static inline size_t packet_host_output(uint8_t *out, size_t max) { (void)out; (void)max; return 0; }
+static inline size_t packet_host_frame_take(uint8_t *out, size_t max) { (void)out; (void)max; return 0; }
 static inline bool packet_tx_pending(uint32_t now_ms) { (void)now_ms; return false; }
 static inline bool packet_can_receive(void) { return false; }
 static inline bool packet_rx_listening(void) { return false; }

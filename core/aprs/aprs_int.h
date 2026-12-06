@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 pumatrax
 // Inside the APRS engine: what aprs.c (the engine: settings, beacon triggers, the view) and aprs_ax25.c (APRS on
 // AX.25: our packets, messages, KISS in APRS mode, what is heard; CONFIG_APRS_AFSK, a source of the packet layer,
 // core/packet) share. One state block, aprs_s: the radio task changes it in aprs_tick and the receive sink, other
@@ -53,7 +54,12 @@ typedef struct {
 	uint32_t host_refill_ms;
 	uint32_t ident_ms;
 	uint32_t cp_serial;
-	char info[AX25_INFO_MAX + 1];	// scratch for information fields (under the lock)
+	union {
+		char info[AX25_INFO_MAX + 1];
+#if CONFIG_APRS_RX
+		char gate[AX25_TNC2_MAX + 20];
+#endif
+	};
 	uint8_t frame[AX25_FRAME_MAX];	// scratch for a frame on its way to the packet layer (under the lock)
 #if CONFIG_APRS_RX
 	aprs_station_t st[APRS_STATIONS];
@@ -61,7 +67,6 @@ typedef struct {
 	aprs_msg_t msgs[APRS_MESSAGES];
 	uint8_t nmsg;
 	aprs_dedup_t dedup_gate, dedup_digi, dedup_is;
-	char gate[AX25_TNC2_MAX + 20];
 #endif
 #endif
 } aprs_state_t;

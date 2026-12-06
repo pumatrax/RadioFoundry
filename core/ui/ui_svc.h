@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 pumatrax
 // What the UI needs from packages it doesn't own, as thin calls. ui_svc_stub.c defines every one weakly with a
 // harmless "not in this build" behavior, so the UI builds and runs alone; the owning package defines the real one
 // (a strong definition replaces the weak one at link time). docs/spec/ui.md lists who owns what.
@@ -239,6 +240,10 @@ bool ui_svc_position(ui_position_t *out);	// false: no GPS on this radio (or off
 #if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
 bool ui_svc_position_save_gps(void);	// save the current fresh board fix as the fixed-position fallback
 #endif
+#if CONFIG_POSITION && CONFIG_SATELLITE_TLE
+bool ui_svc_utc_get(uint32_t *date, uint32_t *time);
+bool ui_svc_utc_set(uint32_t date, uint32_t time);
+#endif
 #if CONFIG_SATELLITE_TLE
 uint8_t ui_svc_satellite_count(void);
 bool ui_svc_satellite_get(uint8_t index, satellite_record_t *record);
@@ -430,6 +435,9 @@ typedef enum {
 	// position comes from (position_pref_t), the fixed position in 1e-7 degree (both 0 = not set), our position
 	// sent in DMR voice calls 0 / 1 (ETSI GPS Info, CONFIG_DMR_GPS)
 	UI_SET_POS_SOURCE, UI_SET_POS_FIXED_LAT, UI_SET_POS_FIXED_LON, UI_SET_POS_DMR_CALLS,
+	// The power of channels set to the radio's (Settings > Talk; settings_t.master_power): a board power level index,
+	// board.power_default when not set
+	UI_SET_MASTER_POWER,
 	UI_SET_RAM_COUNT,	// the ids up to here have a slot in ui_svc_ram_get/set's table; those after live elsewhere only
 	// Home's talk line: the talkgroup's name first, 1 on (Settings > Display; updown_home bit 7, ui_svc_storage.c)
 	UI_SET_LABEL_FIRST = UI_SET_RAM_COUNT,
@@ -459,6 +467,7 @@ typedef enum {
 	// One step of a chain, set whole (its frequency and length in one write of the settings area): the value is
 	// UI_SIG_STEP(event, step, Hz, ms). Write only
 	UI_SET_SIG_STEP,
+	UI_SET_POS_FIXED_ALT,
 	UI_SET_COUNT
 } ui_setting_t;
 

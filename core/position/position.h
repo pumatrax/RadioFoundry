@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 pumatrax
 // Where the radio is (docs/spec/position.md): the board GPS, a host feeding NMEA, or a typed fixed position, chosen by
 // the Position source setting. One service for every protocol that reports a position (DMR GPS Info, LRRP, APRS) and
 // for the Position screen, so none of them needs another one built in. Built with CONFIG_POSITION (any of them, or the
@@ -71,7 +72,9 @@ uint8_t position_fix(position_fix_t *out, uint32_t now_ms);
 #if CONFIG_SATELLITE_TLE
 // For satellite prediction: use the selected source, falling back to an altitude-bearing fixed position
 uint8_t position_fix_for_satellite(position_fix_t *out, uint32_t now_ms);
-// Current date and UTC from a fresh GPS or host NMEA stream, independent of the selected coordinate source
+// Set or read the volatile UTC clock. GPS and host RMC sentences synchronize it while available.
+bool position_set_utc(uint32_t date_ddmmyy, uint32_t utc_hms, uint32_t now_ms);
+void position_clock_tick(uint32_t now_ms);
 bool position_utc_fields(uint32_t *date_ddmmyy, uint32_t *utc_hms, uint32_t now_ms);
 #endif
 // The same for a DMR report (LRRP), with the ambiguity setting applied; err_m the error estimate in meters, the blur

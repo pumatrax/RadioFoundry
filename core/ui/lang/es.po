@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 pumatrax
 #
 # The radio's strings in Español (es; docs/dev/translating.md). Kept in step with the source by
 # tools/i18n.py --sync: translate the empty msgstr lines; an empty one shows the English.
@@ -513,6 +514,11 @@ msgid "VOX: not on this radio yet"
 msgstr "VOX: aún no en esta radio"
 
 #: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KEY_NOT_USED"
+msgid "Not used here"
+msgstr "No se usa aquí"
+
+#: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
 msgid "Bandwidth 25 kHz"
 msgstr "Ancho de banda 25 kHz"
@@ -721,11 +727,6 @@ msgstr "Volumen: usa la perilla"
 msgctxt "WHY_VOICE_PROMPTS_NOT_IN_BUILD"
 msgid "Voice prompts: not in this build"
 msgstr "Voz: no disponible"
-
-#: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KEY_NOT_USED"
-msgid "Not used here"
-msgstr "No se usa aquí"
 
 #: core/ui/ui_app.c
 msgctxt "AUTOOFF_BANNER_IN_1_MIN"
@@ -1537,7 +1538,7 @@ msgctxt "GPS_LABEL_LON"
 msgid "Lon"
 msgstr "Lon"
 
-#: core/ui/ui_gps.c
+#: core/ui/ui_gps.c core/ui/ui_position.c
 msgctxt "GPS_LABEL_ALT"
 msgid "Alt"
 msgstr "Alt"
@@ -3773,6 +3774,11 @@ msgid "Monitor toggle"
 msgstr "Monitor fijo"
 
 #: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_TALKAROUND"
+msgid "Talkaround/Rev"
+msgstr "Directo/Inverso"
+
+#: core/ui/ui_menus.c
 msgctxt "WORD_KEY_LOCK"
 msgid "Key lock"
 msgstr "Bloq. teclas"
@@ -4026,6 +4032,11 @@ msgstr "Tiempo límite TX"
 msgctxt "SET_LABEL_DEFAULT_SQUELCH"
 msgid "Default squelch"
 msgstr "Squelch predet."
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_DEFAULT_POWER"
+msgid "Default power"
+msgstr "Potencia predet."
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VFO_STEP"
@@ -4403,6 +4414,11 @@ msgid "DMR: not in this build"
 msgstr "DMR: no disponible"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_WHY_ONE_POWER_LEVEL"
+msgid "This radio has one power level"
+msgstr "Un solo nivel de potencia"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_WHY_NO_VIBRATION_MOTOR"
 msgid "This radio has no vibration motor"
 msgstr "Esta radio no tiene vibrador"
@@ -4638,6 +4654,21 @@ msgid "Longitude"
 msgstr "Longitud"
 
 #: core/ui/ui_position.c
+msgctxt "POS_LABEL_UTC_DATE"
+msgid "UTC date"
+msgstr "Fecha UTC"
+
+#: core/ui/ui_position.c
+msgctxt "POS_LABEL_UTC_TIME"
+msgid "UTC time"
+msgstr "Hora UTC"
+
+#: core/ui/ui_position.c
+msgctxt "POS_TOAST_BAD_UTC"
+msgid "Invalid date or time"
+msgstr "Fecha u hora inválida"
+
+#: core/ui/ui_position.c
 msgctxt "POS_TOAST_RANGE"
 msgid "Up to 90 N/S, 180 E/W"
 msgstr "Hasta 90 N/S, 180 E/W"
@@ -4786,6 +4817,21 @@ msgstr "Seguimiento no detenido"
 msgctxt "SATELLITE_TOAST_STOPPED"
 msgid "Tracking stopped"
 msgstr "Seguimiento detenido"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_REPEAT"
+msgid "RPT"
+msgstr "REP"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_TALKAROUND"
+msgid "DIR"
+msgstr "DIR"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_REVERSE"
+msgid "RVS"
+msgstr "INV"
 
 #: core/ui/ui_screens.c
 msgctxt "TOP_STATE_IDLE"

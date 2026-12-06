@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 pumatrax
 // The radio core's state machine (core/radio/radio_sm.c) against a fake board and a fake codeplug
 #include "input/input.h"
 #include "input/keyassign.h"
@@ -1003,6 +1004,47 @@ static void test_satellite_override(void)
 	CHECK(sm.view.ch.bw == RADIO_BW_25K);
 	CHECK(sm.view.ch.tx_tone.type == TONE_CTCSS && sm.view.ch.tx_tone.value == 123u);
 
+	// Talkaround and reverse: refused while a pass is tracked (Doppler sets the frequencies) or its restore waits,
+	// and one already on ends as the pass starts, which then restores the channel's own frequencies (radio-features.md 6.3)
+	setup_codeplug();
+	chans[8].tx_hz = 449100000;		// "Rptr DCS" made a repeater
+	start();
+	req(RREQ_ZONE, 2);
+	req(RREQ_ZONE_POS, 1);
+	CHECK(sm.view.split_ok);
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
+	CHECK(sm.view.split == RADIO_SPLIT_TALKAROUND && sm.view.ch.tx_hz == 444100000);
+	int rx_split = hw.rx_calls;
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);	// the split in effect: nothing, no retune
+	CHECK(sm.view.split == RADIO_SPLIT_TALKAROUND && hw.rx_calls == rx_split);
+	// A pass that starts during a transmission: the split ends, its frequencies kept until the transmission ends
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX);
+	radio_sm_satellite_update(&sm, true, 2u, 3u, nominal_rx, nominal_tx, 670u,
+				 true, nominal_rx + 10u, nominal_tx + 10u, 10, 10, now);
+	CHECK(sm.satellite_view.tracking && sm.view.split == RADIO_SPLIT_OFF && sm.view.ch.tx_hz == 444100000);
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.ch.rx_hz == nominal_rx + 10u && sm.view.ch.tx_hz == nominal_tx + 10u);
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
+	CHECK(sm.view.split == RADIO_SPLIT_OFF && sm.view.ch.tx_hz == nominal_tx + 10u);
+	radio_sm_satellite_update(&sm, true, 2u, 3u, nominal_rx, nominal_tx, 670u,
+				 true, nominal_rx + 20u, nominal_tx + 20u, 20, 20, now + 1u);
+	CHECK(sm.satellite_view.tracking && sm.view.split == RADIO_SPLIT_OFF);
+	// ... and ends during one: refused while the restore waits
+	req(RREQ_PTT, 1);
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now + 2u);
+	CHECK(!sm.satellite_view.tracking && sm.satellite_pending);
+	sm.view.state = RS_IDLE;		// PTT still held: the restore waits, the request isn't busy
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
+	CHECK(sm.view.split == RADIO_SPLIT_OFF);
+	sm.view.state = RS_TX;
+	req(RREQ_PTT, 0);
+	CHECK(!sm.satellite_pending && sm.view.split_ok);
+	CHECK(sm.view.ch.rx_hz == 444100000 && sm.view.ch.tx_hz == 449100000);
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
+	CHECK(sm.view.split == RADIO_SPLIT_TALKAROUND && sm.view.ch.tx_hz == 444100000);
+	chans[8].tx_hz = chans[8].rx_hz;
+
 	setup_codeplug();
 	start();
 	req(RREQ_VFO, 1);
@@ -1821,6 +1863,93 @@ static void test_temp_bw_tone(void)
 	CHECK(hw.rx_bw == RADIO_BW_25K);
 }
 
+// Talkaround and reverse (radio-features.md 6.3): temporary, on a duplex channel only, the channel's own frequencies
+// kept; talkaround sends the RX tone (or the TX tone without one), reverse swaps both tones
+static void test_split(void)
+{
+	setup_codeplug();
+	chans[8].tx_hz = 449100000;		// "Rptr DCS" made a repeater: TX DCS 023 inverted, RX DCS 754
+	start();
+	CHECK(!sm.view.split_ok && sm.view.split == RADIO_SPLIT_OFF);	// channel 1: simplex
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
+	CHECK(sm.view.split == RADIO_SPLIT_OFF && !sm.view.temporary);
+	req(RREQ_ZONE, 2);			// "Rptr wide": RX 146.94, TX 146.34, TX tone 100.0 only
+	CHECK(sm.view.split_ok && sm.view.split == RADIO_SPLIT_OFF && !sm.view.temporary);
+
+	// Talkaround: TX on the RX frequency; no RX tone, so the TX tone stays
+	int calls = hw.rx_calls;
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
+	CHECK(sm.view.split == RADIO_SPLIT_TALKAROUND && sm.view.temporary && sm.view.temp == 0);
+	CHECK(sm.view.ch.rx_hz == 146940000 && sm.view.ch.tx_hz == 146940000 && hw.rx_calls == calls + 1);
+	CHECK(chans[7].rx_hz == 146940000 && chans[7].tx_hz == 146340000);	// the channel is untouched
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && hw.tx_hz == 146940000 && hw.tx_tone.type == TONE_CTCSS && hw.tx_tone.value == 1000);
+	req(RREQ_SPLIT, RADIO_SPLIT_REVERSE);	// not while transmitting
+	CHECK(sm.view.split == RADIO_SPLIT_TALKAROUND);
+	req(RREQ_PTT, 0);
+
+	// Reverse: the frequencies and the tones swapped
+	req(RREQ_SPLIT, RADIO_SPLIT_REVERSE);
+	CHECK(sm.view.split == RADIO_SPLIT_REVERSE && sm.view.ch.rx_hz == 146340000 && sm.view.ch.tx_hz == 146940000);
+	CHECK(hw.rx_hz == 146340000 && hw.rx_tone.type == TONE_CTCSS && hw.rx_tone.value == 1000);
+	CHECK(sm.view.ch.tx_tone.type == TONE_NONE && sm.view.temp == 0);
+	req(RREQ_PTT, 1);
+	CHECK(hw.tx_hz == 146940000 && hw.tx_tone.type == TONE_NONE);
+	req(RREQ_PTT, 0);
+
+	// Off: the channel's own again
+	req(RREQ_SPLIT, RADIO_SPLIT_OFF);
+	CHECK(sm.view.split == RADIO_SPLIT_OFF && !sm.view.temporary && sm.view.ch.rx_hz == 146940000);
+	CHECK(sm.view.ch.tx_hz == 146340000 && hw.rx_hz == 146940000 && hw.rx_tone.type == TONE_NONE);
+	CHECK(sm.view.ch.tx_tone.type == TONE_CTCSS && sm.view.ch.tx_tone.value == 1000);
+	req(RREQ_SPLIT, RADIO_SPLIT_COUNT);	// not a split
+	CHECK(sm.view.split == RADIO_SPLIT_OFF);
+	req(RREQ_SPLIT, 0x100 | RADIO_SPLIT_TALKAROUND);	// nor this, whatever its low byte says
+	CHECK(sm.view.split == RADIO_SPLIT_OFF);
+
+	// A split change sets the tones from the channel's own; while one is on, no tone is a temporary change to save
+	subtone_t t885 = { TONE_CTCSS, 885 };
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
+	req(RREQ_TONE, radio_tone_arg(RADIO_TONE_TX, t885));
+	CHECK(sm.view.ch.tx_tone.value == 885 && sm.view.temp == 0 && sm.view.temporary);
+	req(RREQ_SPLIT, RADIO_SPLIT_OFF);
+	CHECK(sm.view.ch.tx_tone.value == 1000 && sm.view.temp == 0 && sm.view.ch.tx_hz == 146340000);
+
+	// BACK on Home ends it with the other temporary changes
+	req(RREQ_SPLIT, RADIO_SPLIT_REVERSE);
+	calls = hw.rx_calls;
+	req(RREQ_CLEAR_TEMP, 0);
+	CHECK(sm.view.split == RADIO_SPLIT_OFF && !sm.view.temporary && sm.view.ch.rx_hz == 146940000);
+	CHECK(sm.view.ch.tx_hz == 146340000 && sm.view.ch.tx_tone.value == 1000 && hw.rx_calls == calls + 1);
+	CHECK(hw.rx_hz == 146940000);
+
+	// The RX tone goes out under talkaround
+	req(RREQ_ZONE_POS, 1);			// "Rptr DCS": RX 444.1 DCS 754, TX 449.1 DCS 023 inverted
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
+	CHECK(sm.view.ch.tx_hz == 444100000 && sm.view.ch.tx_tone.type == TONE_DCS && sm.view.ch.tx_tone.value == 0754);
+	CHECK(sm.view.temp == 0);
+	req(RREQ_SPLIT, RADIO_SPLIT_REVERSE);	// straight from talkaround: the channel's tones, swapped
+	CHECK(sm.view.ch.rx_tone.type == TONE_DCS_INV && sm.view.ch.tx_tone.type == TONE_DCS && sm.view.ch.tx_tone.value == 0754);
+	CHECK(hw.rx_hz == 449100000 && hw.rx_tone.type == TONE_DCS_INV && hw.rx_tone.value == 023);
+
+	// A channel change drops it, and coming back finds the channel's own
+	req(RREQ_CH_STEP, -1);
+	CHECK(sm.view.split == RADIO_SPLIT_OFF && sm.view.ch.tx_hz == 146340000);
+	req(RREQ_CH_STEP, 1);
+	CHECK(sm.view.split == RADIO_SPLIT_OFF && sm.view.ch.rx_hz == 444100000 && sm.view.ch.tx_hz == 449100000);
+	CHECK(sm.view.ch.tx_tone.type == TONE_DCS_INV && hw.rx_tone.type == TONE_DCS);
+
+	// The VFO: never (its offset is its own setting), and entering it ends one
+	req(RREQ_SPLIT, RADIO_SPLIT_REVERSE);
+	req(RREQ_VFO, 1);
+	CHECK(sm.view.split == RADIO_SPLIT_OFF && !sm.view.split_ok);
+	req(RREQ_VFO_TX, 147000000);
+	req(RREQ_SPLIT, RADIO_SPLIT_REVERSE);
+	CHECK(sm.view.split == RADIO_SPLIT_OFF);
+	req(RREQ_VFO, 0);
+	CHECK(sm.view.ch.rx_hz == 444100000 && sm.view.ch.tx_hz == 449100000);
+}
+
 static void test_tone_lists(void)
 {
 	// Spot checks and order
@@ -2219,6 +2348,37 @@ static void test_vfo_quick_settings_kept(void)
 	settings_defaults(settings_begin());
 	settings_end(now);
 	setup_codeplug();
+}
+
+// Talkaround on a DMR repeater channel: direct, TX on the RX frequency. No reverse on DMR, and a channel made DMR
+// for now leaves reverse
+static void test_split_dmr(void)
+{
+	dmr_start(true);			// channel 4: DMR, 438.5 simplex
+	chans[4].tx_hz = 433500000;		// ... a repeater
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 3);
+	run(50);
+	const radio_dmr_view_t *d = &sm.view.dmr;
+	CHECK(sm.view.split_ok && d->rmo);
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
+	run(50);
+	CHECK(!d->rmo && hw.rx_hz == 438500000 && sm.view.ch.tx_hz == 438500000 && sm.view.ch.color_code == 2);
+	req(RREQ_SPLIT, RADIO_SPLIT_REVERSE);
+	run(50);
+	CHECK(sm.view.split == RADIO_SPLIT_TALKAROUND && hw.rx_hz == 438500000 && sm.view.ch.tx_hz == 438500000);
+	req(RREQ_SPLIT, RADIO_SPLIT_OFF);
+	run(50);
+	CHECK(d->rmo && hw.rx_hz == 438500000 && sm.view.ch.tx_hz == 433500000);
+	req(RREQ_SPLIT, RADIO_SPLIT_REVERSE);
+	CHECK(sm.view.split == RADIO_SPLIT_OFF);
+
+	req(RREQ_MODE, RADIO_MODE_FM);		// FM for now: reverse is allowed
+	req(RREQ_SPLIT, RADIO_SPLIT_REVERSE);
+	CHECK(sm.view.split == RADIO_SPLIT_REVERSE && sm.view.ch.rx_hz == 433500000);
+	req(RREQ_MODE, RADIO_MODE_DMR);		// back to DMR: through the repeater again
+	run(50);
+	CHECK(sm.view.split == RADIO_SPLIT_OFF && d->rmo && hw.rx_hz == 438500000 && sm.view.ch.tx_hz == 433500000);
 }
 
 #if !CONFIG_VFO_DMR
@@ -3197,10 +3357,11 @@ static void test_persist(void)
 	req(RREQ_RELOAD, 0);
 	CHECK(sm.view.squelch == 2 && !sm.view.temporary);
 	CHECK(sm.view.dmr.own_id == 9996543);
-	req(RREQ_ZONE_POS, 0);			// "Simplex": default power = the master power now
-	CHECK(sm.view.power == 0);
+	req(RREQ_ZONE_POS, 0);			// "Simplex": default power = the master power now, not a temporary change
+	CHECK(sm.view.power == 0 && board.power_default != 0 && !(sm.view.temp & RADIO_TEMP_POWER));
 	boot();
 	CHECK(sm.view.squelch == 2 && sm.view.power == 0 && sm.view.dmr.own_id == 9996543);
+	CHECK(!(sm.view.temp & RADIO_TEMP_POWER));
 
 	// The codeplug changes underneath: the channel is deleted, the radio moves on to the next one in the zone
 	req(RREQ_ZONE_POS, 3);
@@ -4455,6 +4616,44 @@ static void test_dual_two_vfos(void)
 }
 #endif
 
+#if CONFIG_SATELLITE_TLE
+static void test_position_clock(void)
+{
+	uint32_t date, utc;
+	position_init();
+	CHECK(!position_utc_fields(&date, &utc, 0));
+	CHECK(!position_set_utc(290223u, 120000u, 0));
+	CHECK(!position_set_utc(10124u, 240000u, 0));
+	CHECK(position_set_utc(280224u, 235959u, UINT32_MAX - 500u));
+	CHECK(position_utc_fields(&date, &utc, 499u) && date == 290224u && utc == 0u);
+	position_clock_tick(1499u);
+	CHECK(position_utc_fields(&date, &utc, 1499u) && date == 290224u && utc == 1u);
+	CHECK(position_set_utc(311226u, 235959u, 1000u));
+	CHECK(position_utc_fields(&date, &utc, 2000u) && date == 10127u && utc == 0u);
+	CHECK(!position_set_utc(310226u, 0u, 2000u));
+	CHECK(position_utc_fields(&date, &utc, 62000u) && date == 10127u && utc == 100u);
+	position_init();
+	CHECK(!position_utc_fields(&date, &utc, 62000u));
+#if CONFIG_GPS && CONFIG_POSITION_HOST
+	static const char gps[] = "$GPRMC,120000,V,,,,,,,010126,,,N*54";
+	static const char host[] = "$GPRMC,130000,V,,,,,,,010126,,,N*55";
+	position_nmea(gps, strlen(gps), true, 1000u);
+	position_nmea(host, strlen(host), false, 2000u);
+	CHECK(position_utc_fields(&date, &utc, 2000u) && date == 10126u && utc == 120001u);
+	position_nmea(host, strlen(host), false, 61000u);
+	CHECK(position_utc_fields(&date, &utc, 61000u) && utc == 130000u);
+	CHECK(position_utc_fields(&date, &utc, 121000u) && utc == 130100u);
+	position_init();
+	position_nmea(gps, strlen(gps), true, 1000u);
+	position_clock_tick(62000u);
+	position_clock_tick(2000000000u);
+	position_clock_tick(4000000000u);
+	position_nmea(host, strlen(host), false, 2000u);
+	CHECK(position_utc_fields(&date, &utc, 2000u) && utc == 130000u);
+#endif
+}
+#endif
+
 // The board GPS for everything that reports a position (#466): the Position screen, LRRP's answer and DMR GPS Info
 // read the position service, and the stored position settings apply. radioCoreTest builds it without APRS,
 // radioCoreTestAprs with
@@ -4549,7 +4748,17 @@ static void test_position(void)
 	CHECK(position_fix(&saved_fix, auto_fallback_now) == POSITION_SRC_FIXED);
 	CHECK(saved_fix.lat == up.lat_e7 && saved_fix.lon == up.lon_e7 && saved_fix.alt_m == up.alt_m);
 #endif
+#if CONFIG_POSITION_HOST && CONFIG_SATELLITE_TLE
 	position_get_cfg(&saved_cfg);
+	saved_cfg.pref = POSITION_AUTO;
+	saved_cfg.fix_alt_m = INT16_MIN;
+	position_set_cfg(&saved_cfg, now);
+	position_nmea(gga, strlen(gga), false, auto_fallback_now);
+	CHECK(position_fix_for_satellite(&merged_fix, auto_fallback_now) == POSITION_SRC_HOST);
+	CHECK(merged_fix.alt_m == 545);
+#endif
+	position_get_cfg(&saved_cfg);
+	saved_cfg.pref = original_cfg.pref;
 	saved_cfg.fix_lat = original_cfg.fix_lat;
 	saved_cfg.fix_lon = original_cfg.fix_lon;
 	saved_cfg.fix_alt_m = original_cfg.fix_alt_m;
@@ -4630,11 +4839,15 @@ static void test_position(void)
 	gps_here = false;
 	CHECK(!dmrDataServiceOwnPosition(&lp));
 	CHECK(ui_svc_setting_set(UI_SET_POS_FIXED_LAT, 337490000) && ui_svc_setting_set(UI_SET_POS_FIXED_LON, -843880000));
+	CHECK(ui_svc_setting_set(UI_SET_POS_FIXED_ALT, -15));
+	CHECK(!ui_svc_setting_set(UI_SET_POS_FIXED_ALT, 32768) && !ui_svc_setting_set(UI_SET_POS_FIXED_ALT, -32769));
+	CHECK(ui_svc_setting_get(UI_SET_POS_FIXED_ALT) == -15);
 	CHECK(!ui_svc_setting_set(UI_SET_POS_FIXED_LAT, 900000001) && !ui_svc_setting_set(UI_SET_POS_SOURCE, 9));
 	boot();
 	req(RREQ_ZONE_POS, 3);
 	run(50);
 	CHECK(ui_svc_setting_get(UI_SET_POS_FIXED_LAT) == 337490000 && ui_svc_setting_get(UI_SET_POS_FIXED_LON) == -843880000);
+	CHECK(ui_svc_setting_get(UI_SET_POS_FIXED_ALT) == -15);
 	CHECK(dmrDataServiceOwnPosition(&lp) && lp.location.fixValid && lp.location.north && !lp.location.east);
 	CHECK(lp.location.latDegrees == 33 && lp.location.latMinutes10000 == 449400 && lp.location.lonDegrees == 84 &&
 	      lp.location.lonMinutes10000 == 232800 && lp.utcYear == 0 && !lp.hasCourse);
@@ -5480,6 +5693,13 @@ static void test_ui_settings(void)
 	CHECK(ui_svc_setting_set(UI_SET_BRIGHTNESS, 250) && ui_svc_setting_get(UI_SET_BRIGHTNESS) == 100);
 	CHECK(ui_svc_setting_set(UI_SET_SQUELCH, -4) && ui_svc_setting_get(UI_SET_SQUELCH) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_SQUELCH, 12) && ui_svc_setting_get(UI_SET_SQUELCH) == 9);
+	// Default power: the board's default until set, then a level index clamped to the board's levels
+	CHECK(ui_svc_setting_get(UI_SET_MASTER_POWER) == board.power_default);
+	CHECK(ui_svc_setting_set(UI_SET_MASTER_POWER, 99) &&
+	      ui_svc_setting_get(UI_SET_MASTER_POWER) == board.power_count - 1);
+	CHECK(ui_svc_setting_set(UI_SET_MASTER_POWER, 0) && ui_svc_setting_get(UI_SET_MASTER_POWER) == 0);
+	settings_read(&sv);
+	CHECK(sv.master_power == 0);
 	CHECK(ui_svc_setting_set(UI_SET_HOTSPOT_AUTO, 0) && ui_svc_setting_get(UI_SET_HOTSPOT_AUTO) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_HOTSPOT_AUTO, 5) && ui_svc_setting_get(UI_SET_HOTSPOT_AUTO) == 1);
 	CHECK(ui_svc_setting_set(UI_SET_MIC_GAIN, 40) && ui_svc_setting_get(UI_SET_MIC_GAIN) == 10);
@@ -8331,6 +8551,7 @@ static void test_p25_trunk_tx(void)
 	add(3, "P25T sys", TS_CC1, RADIO_MODE_DMR, false, 2);
 	chans[3].kind = CODEPLUG_KIND_P25_TRUNK;
 	chans[3].system = 0;
+	chans[3].tx_hz = TS_CC1 + TS_OFFSET;	// the record names the control channel's inbound too
 	memset(&stored_trunk, 0, sizeof stored_trunk);
 	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = TS_NAC };
 	stored_trunk.unit_id = 4321;
@@ -8355,6 +8576,9 @@ static void test_p25_trunk_tx(void)
 	// PTT before the system is found: no control channel
 	req(RREQ_ZONE_POS, 2);
 	CHECK(radio_p25_trunked() && radio_p25_trunk_tx() && (v->flags & RADIO_P25_TRUNK_TX));
+	CHECK(!sm.view.split_ok);	// the system says where: no talkaround or reverse (radio-features.md 6.3)
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
+	CHECK(sm.view.split == RADIO_SPLIT_OFF);
 	int keyed = hw.tx_calls;
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TRUNK && v->twhy == RADIO_TRUNK_WHY_NO_CC);
@@ -12007,6 +12231,7 @@ int main(void)
 	test_codeplug_tones();
 	test_tone_squelch();
 	test_temp_bw_tone();
+	test_split();
 	test_tone_lists();
 	test_dmr_rx();
 	test_dmr_rssi_hold();
@@ -12061,6 +12286,7 @@ int main(void)
 #endif
 	test_dmr_stalled();
 	test_dmr_list_talk_target();
+	test_split_dmr();
 #if CONFIG_VFO_DMR
 	test_vfo_dmr();
 #else
@@ -12075,6 +12301,9 @@ int main(void)
 	test_dmr_contact_added();
 	test_ui_requests();
 	test_ui_glue();
+#if CONFIG_SATELLITE_TLE
+	test_position_clock();
+#endif
 	test_position();
 #if CONFIG_DUAL_WATCH
 	test_ui_dual();

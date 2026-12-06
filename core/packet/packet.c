@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 pumatrax
 // The packet layer (packet.h, docs/spec/packet.md): the frame queue and the transmission it builds, the receive path
 // and the host's KISS output, shared by the sources (APRS, the KISS TNC).
 #include "config.h"
@@ -78,6 +79,9 @@ static struct {
 	bool host_on, host_all;
 	uint8_t ring[OUT_RING];
 	uint16_t r_head, r_len;
+	uint16_t o_left;
+	uint8_t o_esc;
+	bool o_mid;
 	packet_view_t v;
 #if CONFIG_PACKET_RX
 	afsk_demod_t demod;
@@ -87,7 +91,6 @@ static struct {
 	bool rx_retry_wait;			// the last start was refused: wait for rx_retry_ms
 	uint32_t rx_now;
 	uint32_t ch_rx_hz;			// the user's channel at the last poll (PACKET_RX_CHANNEL)
-	int16_t rxbuf[160];
 #endif
 } pk RFOUNDRY_CPU_RAM;	// CPU only, where the APRS engine kept the queue, tones and ring before (aprs.c)
 
@@ -175,6 +178,17 @@ bool packet_send(uint8_t src, const uint8_t *frame, size_t n, uint32_t now_ms)
 	}
 	LOCK();
 	bool ok = pk.qn < QUEUE_LEN;
+	if (ok && src == PACKET_SRC_APRS) {
+		size_t used = 0;
+		unsigned count = 0;
+		for (uint8_t i = 0; i < pk.qn; i++) {
+			if (pk.q[i].src == src) {
+				used += pk.q[i].len;
+				count++;
+			}
+		}
+		ok = count < 2u && used + n <= AX25_FRAME_MAX + 144u;
+	}
 	if (ok) {
 		qframe_t *q = &pk.q[pk.qn++];
 		memcpy(q->data, frame, n);
@@ -275,33 +289,29 @@ static bool ring_put(uint8_t b)
 	return true;
 }
 
+static uint8_t ring_get(void)
+{
+	uint8_t b = pk.ring[pk.r_head];
+	pk.r_head = (uint16_t)((pk.r_head + 1u) % OUT_RING);
+	pk.r_len--;
+	return b;
+}
+
 static bool host_emit(uint8_t type, const uint8_t *data, size_t n)
 {
 	if (!pk.host_on) {
 		return false;
 	}
-	size_t need = 3u;
-	for (size_t i = 0; i < n; i++) {
-		need += (data[i] == KISS_FEND || data[i] == KISS_FESC) ? 2u : 1u;
-	}
-	if (need + (type == KISS_FEND || type == KISS_FESC ? 1u : 0u) > (size_t)(OUT_RING - pk.r_len)) {
+	if (n > UINT16_MAX - 1u || 3u + n > (size_t)(OUT_RING - pk.r_len)) {
 		pk.v.host_dropped++;
 		return false;
 	}
-	ring_put(KISS_FEND);
+	ring_put((uint8_t)((n + 1u) & 0xFFu));
+	ring_put((uint8_t)((n + 1u) >> 8));
 	ring_put(type);
 	for (size_t i = 0; i < n; i++) {
-		if (data[i] == KISS_FEND) {
-			ring_put(KISS_FESC);
-			ring_put(KISS_TFEND);
-		} else if (data[i] == KISS_FESC) {
-			ring_put(KISS_FESC);
-			ring_put(KISS_TFESC);
-		} else {
-			ring_put(data[i]);
-		}
+		ring_put(data[i]);
 	}
-	ring_put(KISS_FEND);
 	pk.v.host_out++;
 	return true;
 }
@@ -332,10 +342,53 @@ size_t packet_host_output(uint8_t *out, size_t max)
 {
 	LOCK();
 	size_t n = 0;
-	while (n < max && pk.r_len > 0) {
-		out[n++] = pk.ring[pk.r_head];
-		pk.r_head = (uint16_t)((pk.r_head + 1u) % OUT_RING);
-		pk.r_len--;
+	while (n < max) {
+		if (pk.o_esc != 0) {
+			out[n++] = pk.o_esc;
+			pk.o_esc = 0;
+		} else if (pk.o_left > 0) {
+			uint8_t b = ring_get();
+			pk.o_left--;
+			if (b == KISS_FEND || b == KISS_FESC) {
+				out[n++] = KISS_FESC;
+				pk.o_esc = b == KISS_FEND ? KISS_TFEND : KISS_TFESC;
+			} else {
+				out[n++] = b;
+			}
+		} else if (pk.o_mid) {
+			out[n++] = KISS_FEND;
+			pk.o_mid = false;
+		} else if (pk.r_len >= 2u) {
+			pk.o_left = ring_get();
+			pk.o_left = (uint16_t)(pk.o_left | (ring_get() << 8));
+			pk.o_mid = true;
+			out[n++] = KISS_FEND;
+		} else {
+			break;
+		}
+	}
+	UNLOCK();
+	return n;
+}
+
+size_t packet_host_frame_take(uint8_t *out, size_t max)
+{
+	LOCK();
+	size_t n = 0;
+	bool begun = pk.o_left > 0 || pk.o_esc != 0 || pk.o_mid;
+	while (!begun && n == 0 && pk.r_len >= 2u) {
+		size_t len = ring_get();
+		len |= (size_t)ring_get() << 8;
+		if (len > max) {
+			pk.r_head = (uint16_t)((pk.r_head + len) % OUT_RING);
+			pk.r_len = (uint16_t)(pk.r_len - len);
+			pk.v.host_dropped++;
+			continue;
+		}
+		for (size_t i = 0; i < len; i++) {
+			out[i] = ring_get();
+		}
+		n = len;
 	}
 	UNLOCK();
 	return n;
@@ -690,16 +743,17 @@ static void rx_service(const packet_radio_t *r, uint32_t now_ms)
 	// The wait only after a refusal: an old rx_retry_ms compared 24.8 days later would read as in the future
 	if (want && !pk.rx_running && (!pk.rx_retry_wait || (int32_t)(now_ms - pk.rx_retry_ms) >= 0)) {
 		pk.rx_peak = 0;
-		pk.rx_running = afsk_demod_init(&pk.demod, own ? h->rx_rate_hz : 8000u, demod_frame, NULL);
-		if (pk.rx_running && own) {
-			pk.rx_running = h->rx_start();
-			pk.rx_retry_wait = !pk.rx_running;
-			if (!pk.rx_running) {
-				pk.rx_start_fails++;
-				pk.rx_retry_ms = now_ms + RX_RETRY_MS;
-			}
-		} else if (pk.rx_running) {
+		bool ok = afsk_demod_init(&pk.demod, own ? h->rx_rate_hz : 8000u, demod_frame, NULL);
+		if (ok && own) {
+			ok = h->rx_start();
+		} else if (ok) {
 			audio_mux_aprs_rx(true);
+		}
+		pk.rx_running = ok;
+		pk.rx_retry_wait = !ok;
+		if (!ok) {
+			pk.rx_start_fails++;
+			pk.rx_retry_ms = now_ms + RX_RETRY_MS;
 		}
 	} else if (!want && pk.rx_running) {
 		packet_rx_release();
@@ -707,11 +761,19 @@ static void rx_service(const packet_radio_t *r, uint32_t now_ms)
 	if (!want) {
 		pk.rx_retry_wait = false;	// a refusal's wait is for the try it followed, not a later one
 	}
-	if (pk.rx_running) {
-		uint16_t n = (uint16_t)(sizeof(pk.rxbuf) / sizeof(pk.rxbuf[0]));
+	if (pk.rx_running && own) {
+		int16_t buf[64];
 		uint16_t k;
-		while ((k = own ? h->rx_read(pk.rxbuf, n) : (uint16_t)audio_mux_aprs_read(pk.rxbuf, n)) != 0) {
-			packet_rx_audio(pk.rxbuf, k, now_ms);
+		while ((k = h->rx_read(buf, (uint16_t)(sizeof(buf) / sizeof(buf[0])))) != 0) {
+			packet_rx_audio(buf, k, now_ms);
+		}
+	} else if (pk.rx_running) {
+		const int16_t *pcm;
+		uint32_t k;
+		while ((k = audio_mux_aprs_peek(&pcm)) != 0) {
+			k = k < 160u ? k : 160u;
+			packet_rx_audio(pcm, k, now_ms);
+			audio_mux_aprs_consume(k);
 		}
 	}
 }
