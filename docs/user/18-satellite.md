@@ -83,7 +83,9 @@ restarting. A fresh GPS or computer time can replace the manually entered time.
 On Windows, `python tools/position_helper.py` can send PC UTC and either a fixed position or a GPS receiver's GGA
 sentences over the radio's USB network adapter. Enable KISS in Tools > APRS, switch USB to network mode, and select
 the radio adapter in the helper. For a GPS receiver, install pyserial (`python -m pip install pyserial`) and enter
-its COM port and baud rate. Select Computer or Auto as the position source. The helper sends to the adapter's DHCP
+its COM port and baud rate. A valid GPS fix fills the latitude and longitude fields. The status shows whether data
+is arriving, a GGA sentence was rejected, or the receiver reports no fix. Select Computer or Auto as the position
+source. The helper sends to the adapter's DHCP
 server, not an arbitrary radio or talkgroup address. Its status reports sending, not confirmed receipt. The web
 control page and its audio can stay open. The helper's fixed coordinates are a computer fix, not saved fixed
 settings: enter them on the radio too if you need them after disconnecting.

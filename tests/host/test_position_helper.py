@@ -39,6 +39,17 @@ class PositionHelperTest(unittest.TestCase):
         self.assertIsNone(helper.gps_gga(line[:-2] + "00"))
         self.assertIsNone(helper.gps_gga(helper.sentence("GNGGA,123519,4899.000,N,01131.000,E,1,08,0.9,1,M,0,M,,")))
 
+    def test_gps_status_and_decimal_degrees(self):
+        self.assertAlmostEqual(helper.decimal_degrees("4807.038", "N", 2), 48.1173)
+        self.assertAlmostEqual(helper.decimal_degrees("07409.492", "W", 3), -74.158200, places=5)
+        self.assertIn("No data", helper.describe_input(0, None))
+        self.assertIn("baud", helper.describe_input(40, None))
+        self.assertIn("GPS", helper.describe_input(40, "$GNRMC", "GPS note"))
+        void = helper.sentence("GPGGA,123519,,,,,0,00,99.9,,M,,M,,")
+        self.assertIn("no satellite fix", helper.gga_problem(void))
+        self.assertIn("rejected", helper.gga_problem(void[:-2] + "00"))
+        self.assertIsNone(helper.gga_problem("$GPGSV,1,1,00*79"))
+
     def test_gps_input_fuzz(self):
         rng = random.Random(2026)
         alphabet = "$*,.0123456789GNSEWabc"

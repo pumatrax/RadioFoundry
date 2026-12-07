@@ -40,6 +40,9 @@ Position source (setting: Auto, GPS, Computer, Fixed):
 | Computer | host NMEA: `position_nmea(..., gps = false)` | the same |
 | Fixed | the settings: latitude, longitude, altitude | position only |
 
+The Windows position helper shows coordinates from a valid serial GPS GGA fix. While no fix is available, it reports
+whether the port has received data, a GGA sentence was rejected, or the receiver reports no fix.
+
 - Auto takes a GPS fix younger than 60 s (`POSITION_STALE_MS`), else a fresh host fix, else a configured fixed
   position.
 - Satellite prediction uses the selected source when it has coordinates and altitude, then falls back to an

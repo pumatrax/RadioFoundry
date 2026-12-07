@@ -87,6 +87,34 @@ def gps_gga(line):
     return line, (fields[2], fields[3], fields[4], fields[5])
 
 
+def decimal_degrees(value, hemi, width):
+    degrees = int(value[:width]) + float(value[width:]) / 60
+    return -degrees if hemi in ("S", "W") else degrees
+
+
+def gga_problem(text):
+    """Why a received GGA line was not used, or None for other sentences."""
+    text = text.strip()
+    if len(text) < 6 or not text.startswith("$") or text[3:6] != "GGA":
+        return None
+    if gps_gga(text) is None:
+        return f"GGA rejected (bad checksum or coordinates): {text[:60]}"
+    if gps_gga(text)[1] is None:
+        return "GGA received, but the receiver reports no satellite fix yet"
+    return None
+
+
+def describe_input(raw_bytes, last, gga_note=None):
+    """What the GPS port has produced, for the status line while no GGA fix has arrived."""
+    if not raw_bytes:
+        return "No data from the GPS port: check the COM port, cable and baud rate"
+    if last is None:
+        return f"Receiving {raw_bytes} bytes but no NMEA text: check the GPS baud rate"
+    if gga_note:
+        return gga_note
+    return f"Receiving {last}, but no GGA yet; sending PC UTC"
+
+
 def radio_adapters():
     # Only the DHCP server of the identified USB radio adapter is eligible. Other 12.x addresses can transmit over RF.
     script = r"""
@@ -146,19 +174,26 @@ class Helper:
                     import serial
                     serial_port = serial.Serial(self.port, self.baud, timeout=0.2)
                 latest, latest_at, next_send = None, 0.0, 0.0
+                raw_bytes, last_sentence, gga_note = 0, None, None
                 while not self.stop_event.is_set():
                     if serial_port is not None:
                         raw = serial_port.readline(256)
                         if raw:
-                            try:
-                                result = gps_gga(raw.decode("ascii"))
-                            except UnicodeDecodeError:
-                                result = None
+                            raw_bytes += len(raw)
+                            text = raw.decode("ascii", "replace").strip()
+                            if text.startswith("$") and len(text) >= 6 and text[1:6].isalpha():
+                                last_sentence = text[:6]
+                            result = gps_gga(text)
+                            gga_note = gga_problem(text) or gga_note
                             if result is not None:
                                 line, latest = result
                                 latest_at = time.monotonic()
                                 sock.sendto(kiss_encode(CMD_SETHW, bytes([TAG_NMEA]) + line.encode("ascii")),
                                             (server, 3334))
+                                if latest:
+                                    self.events.put("POS:%.6f,%.6f" % (
+                                        decimal_degrees(latest[0], latest[1], 2),
+                                        decimal_degrees(latest[2], latest[3], 3)))
                     now = time.monotonic()
                     if now >= next_send:
                         utc = datetime.datetime.now(datetime.timezone.utc)
@@ -170,6 +205,7 @@ class Helper:
                             sock.sendto(kiss_encode(CMD_SETHW, bytes([TAG_NMEA]) + line.encode("ascii")),
                                         (server, 3334))
                         self.events.put("Sent to USB adapter; delivery not confirmed" if coords else
+                                        describe_input(raw_bytes, last_sentence, gga_note) if serial_port is not None else
                                         "Waiting for a valid GPS GGA fix; sending PC UTC")
                         next_send = now + 1
                     if serial_port is None:
@@ -254,6 +290,10 @@ class App:
                 event = self.events.get_nowait()
             except queue.Empty:
                 break
+            if event.startswith("POS:"):
+                self.lat.set(event[4:].split(",")[0])
+                self.lon.set(event[4:].split(",")[1])
+                continue
             self.status.set(event)
             if event.startswith("ERROR:"):
                 messagebox.showerror("Position helper", event[7:])
