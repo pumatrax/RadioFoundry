@@ -112,6 +112,20 @@ The codec needs the merged image (`_codec.bin`). `diag` DMR counters, `tests/hil
 G models only. `diag` and the APRS position: the module is powered on PA9 for 5 s at start-up, kept on when NMEA is
 heard on USART1 (PA10, 9600 baud), switched off otherwise (unknown 8, `boards/mduv380/board.c`).
 
+## RTC retention
+
+Result: passed. The owner switched the radio off with the battery attached and UTC was still correct at power-on.
+Not tested: how long it holds, and retention with the battery removed.
+
+Procedure:
+
+Set UTC from the computer or Settings > Location > Fixed position. Stop the computer helper and turn GPS off so
+they cannot supply time after startup. Note the UTC time, switch the radio off for several minutes with the battery
+attached, then turn it on. Compare the displayed UTC with the elapsed time. The debug link's `aprs_set` view reports
+`pos.rtc=ready` after a successful read or write, `unset` for an uninitialized calendar, and `error` on failure.
+The opt-in `test_rtc_survives_restart` checks software restart only; it does not prove power-off retention. No RF is
+needed for either check.
+
 ## 10. After the bench
 
 Record each result in [hardware-mduv380.md](../spec/hardware-mduv380.md) (unknowns table) and in this page's Status,

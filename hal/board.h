@@ -27,6 +27,7 @@
 #include "hal_baseband.h"
 #include "hal_rx2.h"
 #include "hal_hwopt.h"
+#include "hal_rtc.h"
 
 typedef struct {
 	uint32_t lo_hz;
@@ -132,6 +133,7 @@ typedef struct {
 	bool (*hw_line)(uint8_t i, uint8_t *role, char *buf, uint8_t len);
 	// Optional: chip identity, raw memory reads, reboot modes (hal_system.h)
 	const hal_system_t *system;
+	const hal_rtc_t *rtc;
 	// Battery warnings (the radio core's battery monitor): below battery_low_mv the radio warns, below
 	// battery_critical_mv it refuses to transmit (and may switch off). 0 = no warning of that kind
 	uint16_t battery_low_mv;

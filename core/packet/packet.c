@@ -494,6 +494,7 @@ bool packet_tx_take(packet_job_t *job, uint32_t now_ms)
 	}
 #endif
 	job->hz = c->hz;
+	job->source = (packet_src_t)si;
 	job->narrow = c->narrow;
 	job->level = c->level;
 	job->power = c->power;

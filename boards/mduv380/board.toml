@@ -26,7 +26,7 @@ bands = "136-174 / 400-480 MHz"
 power = "1 / 2 / 5 W (Plus: 10 W)"
 display = "1.77\" color, 160 × 128"
 gallery = "160x128"
-clock = { rtc = "unknown", note = "STM32 RTC on a 32.768 kHz crystal, as on the UV380 family; no backup supply known (docs/spec/hardware-mduv380.md)" }
+clock = { rtc = "backed", note = "STM32 RTC on a 32.768 kHz crystal; it kept time with the radio off and the battery attached (owner test, docs/testing/mduv380-bringup.md)" }
 
 [status]
 level = "supported"

@@ -210,6 +210,8 @@
  "feature.GPS_SKY.help": "GPS 状态屏幕：星空图上的卫星和信号条、定位质量、网格定位（core/aprs/nmea_sky.c、core/ui/ui_gps.c，docs/spec/aprs.md 7.1）。需要 GPS 和 APRS；关闭时 Tools > Position 是一页纯文本",
  "feature.SATELLITE_TLE.title": "卫星 TLE 目录、过境预测与多普勒补偿",
  "feature.SATELLITE_TLE.help": "卫星 TLE 存储与跟踪（docs/spec/satellite.md）；需要 DEBUGLINK。完整版和业余版构建使用 12 KB 的更新暂存区",
+ "feature.RTC.title": "用于 UTC 的实时时钟",
+ "feature.RTC.help": "通过电台提供的硬件日历保存并恢复位置服务的 UTC 时钟。",
  "feature.KEY_ASSIGN.title": "按键分配（Settings > Keys、电台频率）",
  "feature.KEY_ASSIGN.help": "按键分配：Settings > Keys 和电台频率的快捷键槽决定板子可编程按键的功能（core/input/keyassign.c，docs/spec/ui.md 3.1）",
  "feature.CHANNEL_LIST.title": "信道列表：按编号列出所有信道、单个信道的设置（hub 5）",

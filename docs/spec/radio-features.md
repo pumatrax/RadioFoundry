@@ -752,17 +752,13 @@ released; then 20 polls held in a row (2 s at the 100 ms poll) mean off. A short
 
 ### 5.6 Time of day
 
-RadioFoundry keeps no wall clock. `hal_time.h` gives only time since start-up, and that is what every record uses: the crash
-log's `uptime_ms`, messages (`ui_msg_t.age_ms`), call history and the APRS station list ("14m ago"). Nothing on the screen shows a time of day, so a
-radio never shows a made-up one after power-on.
+`hal_time.h` gives time since startup; the crash log, messages, call history and APRS station list use that uptime.
+With satellite tracking, the position service maintains UTC from a GPS or computer RMC, or manual entry
+([position.md](position.md)). It is unknown until set. With `CONFIG_RTC`, a board calendar can restore and retain
+UTC. Power-off retention depends on the board's backup supply and must be verified on hardware. `board.toml`
+`[hardware] clock` records what is known; see the [feature matrix](../feature-matrix.md).
 
-The only time of day is the UTC time a GPS or host NMEA fix carries. It travels with that position into DMR GPS and
-LRRP reports. A fixed position carries none, and the reports leave the time out (`utc_hms` 0xFFFFFFFF, date 0).
-
-Some radios have a real-time clock, and some keep it running through power-off. `board.toml` `[hardware] clock`
-records which, with its source (`backed`, `unbacked`, `none`, or `unknown`), and the feature matrix and the site show
-it. A clock driver arrives behind a hardware switch (`CONFIG_RTC`, `hardware` in `tests/hil/features.toml`). Until GPS,
-the network or the user sets it, the radio shows "no time", and records keep using uptime or mark the time unknown.
+GPS and host position reports carry their own fix time into DMR GPS and LRRP. A fixed position carries none.
 
 ### 5.7 LEDs
 

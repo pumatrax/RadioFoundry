@@ -175,6 +175,11 @@ seconds, so there are three pages.
 "No GPS, or it is off" means the radio has no GPS or **Settings > Location > GPS** is off. A first fix outdoors takes
 from a few seconds to a few minutes; indoors there may be none.
 
+For a computer GPS, set **Settings > Location > Position source** to **Computer** and send positions with the
+helper. **Tools > Position** then shows **Computer** and the received coordinates. It says **No fix yet** until a
+valid fix arrives, and again if no fresh fix arrives for 60 seconds. The Sky and Signal pages and the GPS status
+icon do not show the computer receiver's satellites.
+
 ## With a computer (KISS and iGate)
 
 Turn on **KISS on USB**, then run `tools/aprs_gate.py --port <radio port>`:
@@ -216,6 +221,7 @@ While packet mode is on:
   dual watch stops it; the APRS page says why.
 - It waits for a clear channel with the program's own TXDELAY, persistence and slot time settings, and keeps
   listening while it waits.
+- The status bar shows **TX PACKET** while the radio sends a packet.
 - Everything heard on the channel goes to the program. APRS positions heard there still show in Stations heard.
 - At most 30 seconds of transmitting in any minute.
 - Your PTT always wins: a packet waiting or going out is dropped, and the program sends it again.

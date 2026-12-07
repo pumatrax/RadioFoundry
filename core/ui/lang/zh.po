@@ -810,7 +810,7 @@ msgctxt "VALUE_AUTO"
 msgid "Auto"
 msgstr "自动"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c
+#: core/ui/ui_aprs.c core/ui/ui_gps.c core/ui/ui_menus.c
 msgctxt "POS_VALUE_COMPUTER"
 msgid "Computer"
 msgstr "电脑"
@@ -1515,6 +1515,11 @@ msgctxt "GPS_STATE_NO_SIGNAL"
 msgid "No signal"
 msgstr "无信号"
 
+#: core/ui/ui_gps.c core/ui/ui_menus.c
+msgctxt "GPS_EMPTY_NO_FIX"
+msgid "No fix yet"
+msgstr "尚未定位"
+
 #: core/ui/ui_gps.c
 msgctxt "GPS_BODY_USED"
 msgid " used, "
@@ -1566,11 +1571,6 @@ msgid " in the fix"
 msgstr " 参与定位"
 
 #: core/ui/ui_gps.c
-msgctxt "GPS_EMPTY_NO_FIX"
-msgid "No fix yet"
-msgstr "尚未定位"
-
-#: core/ui/ui_gps.c
 msgctxt "GPS_WHY_NO_GPS_OR_OFF"
 msgid "No GPS, or it is off"
 msgstr "无 GPS 或已关闭"
@@ -1579,6 +1579,11 @@ msgstr "无 GPS 或已关闭"
 msgctxt "GPS_FIX_SETTINGS_LOCATION"
 msgid "Settings > Location"
 msgstr "设置 > 位置"
+
+#: core/ui/ui_gps.c
+msgctxt "GPS_EMPTY_HOST_SATELLITES"
+msgid "No satellite data"
+msgstr "无卫星数据"
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_HINT"
@@ -2881,6 +2886,11 @@ msgid "No GPS, or it is off (Settings > Location)"
 msgstr "无 GPS 或已关闭（设置 > 位置）"
 
 #: core/ui/ui_menus.c
+msgctxt "POS_BODY_ALTITUDE"
+msgid "Altitude "
+msgstr "海拔 "
+
+#: core/ui/ui_menus.c
 msgctxt "POS_BODY_NO_FIX_GO_OUTSIDE"
 msgid "No fix yet. Go outside, away from buildings."
 msgstr "尚未定位。请到室外远离建筑。"
@@ -2894,11 +2904,6 @@ msgstr "定位， "
 msgctxt "POS_UNIT_SATELLITES"
 msgid " satellites"
 msgstr " 颗卫星"
-
-#: core/ui/ui_menus.c
-msgctxt "POS_BODY_ALTITUDE"
-msgid "Altitude "
-msgstr "海拔 "
 
 #: core/ui/ui_menus.c
 msgctxt "HOTSPOT_BODY_HOW_TO_START"
@@ -4839,6 +4844,11 @@ msgstr "对调"
 msgctxt "TOP_STATE_IDLE"
 msgid "IDLE"
 msgstr "空闲"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_STATE_TX_PACKET"
+msgid "TX PACKET"
+msgstr "TX 分组"
 
 #: core/ui/ui_screens.c
 msgctxt "TOP_STATE_NO_TX"

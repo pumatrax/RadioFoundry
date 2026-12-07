@@ -9,6 +9,7 @@
 CONFIG_DISPLAY_INSET ?= 0
 CONFIG_DISPLAY_INSET_TOP ?= 1
 CONFIG_DISPLAY_INSET_LEFT ?= 2
+CONFIG_RTC ?= $(CONFIG_SATELLITE_TLE)
 # APRS receive takes the HR_C6000's FM receive audio from the I2S stream (docs/spec/aprs.md 5.3). The iGate (RF to
 # APRS-IS through tools/aprs_gate.py, 1.9 KB) is off by default
 CONFIG_APRS_IGATE ?= n
@@ -17,8 +18,8 @@ CONFIG_APRS_IGATE ?= n
 # default; Chinese stays out too (its glyph table does not fit beside the rest). Satellite tracking (28 KB) and APRS
 # with the KISS TNC don't fit the app region together once every other switch is on: the maximal build keeps APRS and
 # the TNC (docs/user/23-radios.md, MD-UV380 flash). The default image has all three. Satellite tracking is on by
-# default with the debug link, so it is turned off here, not just left out
-MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_ZH LANG_DEFAULT_ZH
+# default with the debug link, so it is turned off here, not just left out. RTC follows satellite tracking.
+MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_ZH LANG_DEFAULT_ZH RTC
 MAXIMAL_VARS := LTO=1 CONFIG_SATELLITE_TLE=n
 
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;

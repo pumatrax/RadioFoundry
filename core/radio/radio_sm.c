@@ -6087,6 +6087,7 @@ static void pk_end(radio_sm_t *sm, packet_tx_result_t r, uint32_t now_ms)
 	bool stayed = pk_job_on_channel(sm) && phase == PK_LISTEN;
 	sm->pk_phase = PK_OFF;
 	sm->view.aprs_tx = false;
+	sm->view.packet_tnc_tx = false;
 	packet_tx_done(r, now_ms);
 	if (stayed) {
 		changed(sm);
@@ -6195,6 +6196,7 @@ static void pk_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms
 		sm->view.last_tx_ms = now_ms != 0 ? now_ms : 1;
 		sm->view.tx_deny = TXDENY_NONE;
 		sm->view.aprs_tx = true;
+		sm->view.packet_tnc_tx = sm->pk_job.source == PACKET_SRC_TNC;
 		outputs(sm);
 		changed(sm);
 		// The job's own power level when it has one (APRS's setting), else the radio's current one (a temporary change
@@ -8640,6 +8642,9 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	settings_read(&st);	// a zone add or delete a power cut interrupted is settled first (radio_core_start)
 #if CONFIG_POSITION
 	position_init();
+#if CONFIG_SATELLITE_TLE && CONFIG_RTC
+	position_clock_restore(now_ms);
+#endif
 	position_load(&st);
 #endif
 

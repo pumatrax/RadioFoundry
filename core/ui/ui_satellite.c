@@ -24,7 +24,9 @@ static satellite_ui_record_t pass_record;
 static uint16_t pass_tle_age_days;
 static bool pass_tle_age_available;
 static uint32_t pass_tle_age_generation;
-static uint32_t pass_refresh_ms;
+static bool pass_watching;
+static bool pass_focus_known;
+static uint8_t pass_focus_record, pass_seen_count;
 static uint32_t stale_warning_generation;
 static uint16_t stale_warning_mask;
 
@@ -436,24 +438,45 @@ static uint16_t satellite_pass_count(void)
 void ui_satellite_passes_tick(void)
 {
 	ui_frame_t *frame = ui_frame();
-	if (frame->scr != SCR_SATELLITE_PASSES)
+	if (frame->scr != SCR_SATELLITE_PASSES) {
+		pass_watching = false;
+		pass_focus_known = false;
 		return;
-	uint8_t status, total, passes;
-	ui_svc_satellite_scan_state(&status, NULL, &total, &passes);
-	if (total != 0u && status != RADIO_SAT_SCAN_RUNNING &&
-	    (uint32_t)(ui_st.now_ms - pass_refresh_ms) >= 60000u) {
-		pass_refresh_ms = ui_st.now_ms;
+	}
+	if (!pass_watching) {
+		pass_watching = true;
 		ui_svc_satellite_scan(true);
 	}
+	uint8_t status, total, passes;
+	ui_svc_satellite_scan_state(&status, NULL, &total, &passes);
 	if (status == RADIO_SAT_SCAN_COMPLETE && total != 0u && passes != 0u) {
+		if (pass_focus_known && passes < pass_seen_count) {
+			for (uint8_t rank = 0u; rank < passes; rank++) {
+				radio_satellite_pass_t pass;
+				if (ui_svc_satellite_pass(rank, &pass) && pass.record_index == pass_focus_record) {
+					frame->focus = (uint16_t)rank + 1u;
+					ui_dirty();
+					break;
+				}
+			}
+			if (frame->focus > passes)
+				frame->focus = passes;
+		}
 		if (frame->focus == 0u) {
 			frame->focus = 1u;
 			ui_dirty();
 		}
+		radio_satellite_pass_t pass;
+		pass_focus_known = ui_svc_satellite_pass((uint8_t)(frame->focus - 1u), &pass);
+		if (pass_focus_known)
+			pass_focus_record = pass.record_index;
+		pass_seen_count = passes;
 	} else if (frame->focus != 0u) {
 		frame->focus = 0u;
 		ui_dirty();
 	}
+	if (status != RADIO_SAT_SCAN_COMPLETE || passes == 0u)
+		pass_focus_known = false;
 }
 
 static void satellite_update_pass_tle_age(void)
@@ -529,7 +552,10 @@ static void satellite_pass_item(uint16_t row_index, ui_item_t *item)
 	str_copy(item->label, sizeof(item->label), name);
 	sbuf_t b;
 	sb_init(&b, item->value, sizeof(item->value));
-	if (pass.visible_now) {
+	if (pass.pending) {
+		sb_str(&b, "--:--");
+		return;
+	} else if (pass.visible_now) {
 		sb_str(&b, TR(NOW, "Now"));
 	} else {
 		satellite_eta_minutes(&b, pass.aos_minutes);
@@ -564,8 +590,15 @@ static void satellite_passes_enter(void)
 {
 	pass_tle_age_available = false;
 	pass_tle_age_days = 0u;
-	pass_refresh_ms = ui_st.now_ms;
+	pass_focus_known = false;
+	pass_watching = true;
 	ui_svc_satellite_scan(true);
+}
+
+static void satellite_passes_leave(void)
+{
+	pass_watching = false;
+	ui_svc_satellite_scan(false);
 }
 
 static bool satellite_passes_key(const input_event_t *ev)
@@ -579,7 +612,7 @@ const ui_scr_def_t ui_satellite_passes_screen = {
 	.name = "satellite-passes", .flags = SF_LIST | SF_FIELD, .prefix = TRN(NEXT_PASSES, "Next passes"),
 	.hint = TRN(UP_DOWN_PICK_BACK, "Up Down pick  Back"), .empty = TRN(NO_PASSES_IN_NEXT_24H, "No passes in next 24h"),
 	.count = satellite_pass_count, .item = satellite_pass_item, .select = satellite_pass_select,
-	.key = satellite_passes_key, .enter = satellite_passes_enter,
+	.key = satellite_passes_key, .enter = satellite_passes_enter, .leave = satellite_passes_leave,
 };
 
 static void satellite_draw(void)

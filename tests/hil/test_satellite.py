@@ -29,7 +29,7 @@ def installed_tle_count(radio):
 @pytest.mark.feature(
     "satellite_tle",
     optional=True,
-    owner="turn GPS off and leave the radio idle; this test sets its volatile clock from the computer",
+    owner="turn GPS off and leave the radio idle; this test sets its clock from the computer",
 )
 def test_satellite_clock_runs_after_host_sync(radio):
     view = radio.view(["aprs", "aprs_set"])
@@ -45,6 +45,35 @@ def test_satellite_clock_runs_after_host_sync(radio):
     clock = datetime.datetime.strptime(view["pos.utc_date"] + view["pos.utc_time"], "%d%m%y%H%M%S")
     delta = (clock.replace(tzinfo=datetime.timezone.utc) - now).total_seconds()
     assert 1 <= delta <= 10, view
+
+
+@pytest.mark.feature(
+    "rtc",
+    optional=True,
+    owner="turn GPS off and stop other host position senders; this test sets UTC and restarts the radio",
+)
+@pytest.mark.reboot
+def test_rtc_survives_restart(radio):
+    view = radio.view(["aprs", "aprs_set"])
+    if "pos.rtc" not in view or view.get("pos.host_built") != "1":
+        skip("not_built", "RTC or host position input not built")
+    if view.get("pos.gps_on") == "1":
+        skip("state", "turn the board GPS off before testing RTC")
+    now = datetime.datetime.now(datetime.timezone.utc)
+    radio.link.aprs_nmea(f"$GPRMC,{now:%H%M%S},V,,,,,,,{now:%d%m%y},,,N")
+    time.sleep(1)
+    radio.wait_for(lambda v: v.get("pos.rtc") == "ready", timeout=10, sections=("aprs_set",),
+                   what="RTC synchronization")
+    radio.link.reboot(0, radio.link.chip()["token"])
+    radio.link.close()
+    time.sleep(2)
+    radio.reconnect(20)
+    view = radio.view(["aprs", "aprs_set"])
+    assert view.get("pos.gps_on") != "1", view
+    assert view.get("pos.rtc") == "ready" and view.get("pos.utc_valid") == "1", view
+    clock = datetime.datetime.strptime(view["pos.utc_date"] + view["pos.utc_time"], "%d%m%y%H%M%S")
+    difference = (clock.replace(tzinfo=datetime.timezone.utc) - datetime.datetime.now(datetime.timezone.utc)).total_seconds()
+    assert abs(difference) <= 10, (difference, view)
 
 
 @pytest.mark.feature(

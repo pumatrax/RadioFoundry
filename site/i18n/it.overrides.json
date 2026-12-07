@@ -1,0 +1,6 @@
+{
+ "_license": "SPDX-License-Identifier: MIT",
+ "_copyright": "Copyright (c) 2026 The RadioFoundry Authors",
+ "feature.RTC.title": "Orologio in tempo reale per UTC",
+ "feature.RTC.help": "Salva e ripristina l'orologio UTC del servizio di posizione tramite il calendario hardware della radio."
+}

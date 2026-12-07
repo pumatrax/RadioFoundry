@@ -237,6 +237,13 @@ hardware = "a GPS receiver"
 spec = "docs/spec/position.md"
 source = ["hal/hal_gps.h", "drivers/gps", "platform/stm32f4/gps_uart", "platform/hrc7000/gps_hrc.c"]
 
+[feature.rtc]
+switch = "RTC"
+hardware = "a hardware calendar"
+spec = "docs/spec/position.md"
+source = ["hal/hal_rtc.h", "core/position/position.c", "platform/stm32f4/rtc.c"]
+manual = "With the battery attached, set UTC, switch off for several minutes, then switch on and check elapsed time."
+
 [feature.satellite_tle]
 switch = "SATELLITE_TLE"
 spec = "docs/spec/satellite.md"

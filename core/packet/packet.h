@@ -60,6 +60,7 @@ typedef enum {
 // A transmission for the radio core: the tones stay valid until packet_tx_done
 typedef struct {
 	uint32_t hz;
+	packet_src_t source;
 	bool narrow;
 	uint8_t level;
 	uint8_t power;		// as packet_src_cfg_t.power: packet_job_power

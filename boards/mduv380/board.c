@@ -232,6 +232,9 @@ const board_t board = {
 #endif
 #endif
 	.system = &stm32_system,
+#if CONFIG_RTC
+	.rtc = &stm32_rtc,
+#endif
 #if CONFIG_GPS
 	.gps = &stm32_gps,
 #endif

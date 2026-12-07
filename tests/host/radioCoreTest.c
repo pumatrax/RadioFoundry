@@ -485,6 +485,34 @@ static void air_step(void);	// with the far radio's engine, below
 static bool far_on_air(void) { return false; }
 #endif
 
+#if CONFIG_RTC
+static hal_rtc_result_t rtc_read_result = HAL_RTC_UNSET;
+static uint32_t rtc_date, rtc_time, rtc_writes;
+static bool rtc_write_ok = true, rtc_inject, rtc_read_inject;
+static hal_rtc_result_t fake_rtc_read(uint32_t *date, uint32_t *time)
+{
+	*date = rtc_date;
+	*time = rtc_time;
+	if (rtc_read_inject) {
+		rtc_read_inject = false;
+		position_set_utc(20126u, 100000u, 1000u);
+	}
+	return rtc_read_result;
+}
+static bool fake_rtc_write(uint32_t date, uint32_t time)
+{
+	rtc_writes++;
+	rtc_date = date;
+	rtc_time = time;
+	if (rtc_inject) {
+		rtc_inject = false;
+		position_set_utc(20126u, 100000u, 2000u);
+	}
+	return rtc_write_ok;
+}
+static const hal_rtc_t fake_rtc = { .read = fake_rtc_read, .write = fake_rtc_write };
+#endif
+
 const board_t board = {
 	.name = "fake",
 	.hwopts = fake_hwopts,
@@ -510,6 +538,9 @@ const board_t board = {
 	.dmr = &sim_modem,
 	.audio = &fake_audio,
 	.vocoder = &fake_vocoder,
+#if CONFIG_RTC
+	.rtc = &fake_rtc,
+#endif
 #if CONFIG_AIR
 	.air = &fake_air0,
 #endif
@@ -4617,6 +4648,81 @@ static void test_dual_two_vfos(void)
 #endif
 
 #if CONFIG_SATELLITE_TLE
+#if CONFIG_RTC
+static void test_position_rtc(void)
+{
+	uint32_t date, time;
+	rtc_read_result = HAL_RTC_UNSET;
+	rtc_writes = 0;
+	position_init();
+	position_clock_restore(1000u);
+	CHECK(position_rtc_status() == POSITION_RTC_UNSET);
+	CHECK(!position_utc_fields(&date, &time, 1000u));
+	CHECK(position_set_utc(10126u, 120000u, 1000u));
+	rtc_write_ok = false;
+	position_clock_tick(1000u);
+	CHECK(rtc_writes == 1 && position_rtc_status() == POSITION_RTC_ERROR);
+	position_clock_tick(5999u);
+	CHECK(rtc_writes == 1);
+	rtc_write_ok = true;
+	position_clock_tick(6000u);
+	CHECK(rtc_writes == 2 && rtc_date == 10126u && rtc_time == 120005u);
+	CHECK(position_rtc_status() == POSITION_RTC_READY);
+	{
+		char text[1024] = {0};
+		dl_text_t view;
+		dl_text_init(&view, text, sizeof(text) - 22u);
+		dl_text(&view, "section=aprs_set\n");
+		debuglink_view_aprs(1, &view);
+		debuglink_view_position(1, &view);
+		CHECK(!view.full && strstr(text, "pos.rtc=ready\n") != NULL && strstr(text, "pos.gps_baud=") != NULL);
+	}
+	rtc_read_result = HAL_RTC_VALID;
+	position_init();
+	position_clock_restore(9000u);
+	CHECK(position_utc_fields(&date, &time, 10000u) && date == 10126u && time == 120006u);
+	position_init();
+	rtc_read_inject = true;
+	position_clock_restore(1000u);
+	CHECK(position_utc_fields(&date, &time, 1000u) && date == 20126u && time == 100000u);
+	rtc_date = 290223u;
+	position_init();
+	position_clock_restore(0);
+	CHECK(position_rtc_status() == POSITION_RTC_ERROR && !position_utc_fields(&date, &time, 0));
+	rtc_read_result = HAL_RTC_ERROR;
+	position_init();
+	position_clock_restore(0);
+	CHECK(position_rtc_status() == POSITION_RTC_ERROR);
+	rtc_read_result = HAL_RTC_UNSET;
+	position_init();
+	position_clock_restore(0);
+	rtc_writes = 0;
+	CHECK(position_set_utc(10126u, 120000u, 1000u));
+	rtc_inject = true;
+	position_clock_tick(1000u);
+	position_clock_tick(2000u);
+	CHECK(rtc_writes == 2 && rtc_date == 20126u && rtc_time == 100000u);
+#if CONFIG_GPS && CONFIG_POSITION_HOST
+	static const char gps[] = "$GPRMC,120000,V,,,,,,,010126,,,N*54";
+	static const char host[] = "$GPRMC,130000,V,,,,,,,010126,,,N*55";
+	position_init();
+	position_clock_restore(0);
+	rtc_writes = 0;
+	position_nmea(gps, strlen(gps), true, 1000u);
+	position_clock_tick(1000u);
+	CHECK(rtc_writes == 1 && rtc_time == 120000u);
+	position_nmea(host, strlen(host), false, 2000u);
+	position_clock_tick(2000u);
+	CHECK(rtc_writes == 1);
+	position_nmea(host, strlen(host), false, 61000u);
+	position_clock_tick(61000u);
+	CHECK(rtc_writes == 2 && rtc_time == 130000u);
+#endif
+	rtc_read_result = HAL_RTC_UNSET;
+	rtc_write_ok = true;
+}
+#endif
+
 static void test_position_clock(void)
 {
 	uint32_t date, utc;
@@ -4671,7 +4777,33 @@ static void test_position(void)
 	CHECK(CONFIG_POSITION);
 	gps_here = false;
 	dmr_start(true);
-	CHECK(!(ui_svc_feat_radio() & UI_FEAT_GPS) && !ui_svc_position(&up));
+	CHECK(((ui_svc_feat_radio() & UI_FEAT_GPS) != 0) == (CONFIG_POSITION_HOST != 0));
+	CHECK(!ui_svc_position(&up));
+#if CONFIG_POSITION_HOST
+	position_cfg_t host_cfg;
+	position_get_cfg(&host_cfg);
+	position_cfg_t initial_cfg = host_cfg;
+	host_cfg.pref = POSITION_HOST;
+	position_set_cfg(&host_cfg, now);
+	CHECK(ui_svc_position_screen(&up) && up.computer && !up.fix);
+	position_nmea(gga, strlen(gga), false, now);
+	CHECK(ui_svc_position_screen(&up) && up.computer && up.fix);
+	CHECK(up.lat_e7 == 481173000 && up.lon_e7 == 115166666 && up.alt_ok && up.alt_m == 545);
+	CHECK(up.sats == 0 && up.in_view == 0 && up.hdop10 == 0xFFFFu);
+	CHECK(!ui_svc_position(&up) && ui_svc_gps_power() == UI_GPS_POWER_NONE);
+	now += POSITION_STALE_MS;
+	CHECK(ui_svc_position_screen(&up) && up.computer && !up.fix);
+	position_init();
+	host_cfg.pref = POSITION_AUTO;
+	position_set_cfg(&host_cfg, now);
+	position_nmea(gga, strlen(gga), false, now);
+	CHECK(ui_svc_position_screen(&up) && up.computer && up.fix);
+	host_cfg.pref = POSITION_GPS;
+	position_set_cfg(&host_cfg, now);
+	CHECK(!ui_svc_position_screen(&up));
+	position_init();
+	position_set_cfg(&initial_cfg, now);
+#endif
 	CHECK(!dmrDataServiceOwnPosition(&lp));
 	gps_here = true;
 	CHECK(ui_svc_feat_radio() & UI_FEAT_GPS);
@@ -4694,6 +4826,24 @@ static void test_position(void)
 	position_nmea(rmc, strlen(rmc), true, now);
 	CHECK(ui_svc_position(&up) && up.fix && up.sats == 8 && up.lat_e7 == 481173000 && up.lon_e7 == 115166666);
 	CHECK(up.alt_ok && up.alt_m == 545 && up.course == 84);
+#if CONFIG_POSITION_HOST
+	position_cfg_t selected_cfg;
+	position_get_cfg(&selected_cfg);
+	selected_cfg.pref = POSITION_HOST;
+	position_set_cfg(&selected_cfg, now);
+	CHECK(ui_svc_position_screen(&up) && up.computer && !up.fix);
+	CHECK(ui_svc_position(&up) && up.fix && !up.computer && ui_svc_gps_power() == UI_GPS_POWER_ON);
+	position_nmea(gga, strlen(gga), false, now);
+	CHECK(ui_svc_position_screen(&up) && up.computer && up.fix);
+	selected_cfg.pref = POSITION_AUTO;
+	position_set_cfg(&selected_cfg, now);
+	CHECK(ui_svc_position_screen(&up) && !up.computer && up.fix);
+	position_init();
+	position_set_cfg(&selected_cfg, now);
+	position_nmea(gga, strlen(gga), true, now);
+	position_nmea(rmc, strlen(rmc), true, now);
+	CHECK(ui_svc_position(&up) && up.fix);
+#endif
 	position_cfg_t original_cfg;
 	position_get_cfg(&original_cfg);
 #if CONFIG_SATELLITE_TLE
@@ -12303,6 +12453,9 @@ int main(void)
 	test_ui_glue();
 #if CONFIG_SATELLITE_TLE
 	test_position_clock();
+#if CONFIG_RTC
+	test_position_rtc();
+#endif
 #endif
 	test_position();
 #if CONFIG_DUAL_WATCH

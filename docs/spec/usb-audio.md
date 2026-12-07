@@ -174,6 +174,12 @@ endian, as every known peer runs on little-endian hosts); it must be confirmed a
 AllStar node with a packet capture before release (owner question 4). The GPL implementations were not used as a
 source.
 
+The Windows `tools/web_mic.py` helper serves the radio's existing page on loopback and relays browser microphone PCM
+as USRP to the DHCP server of the identified USB radio adapter. The page's existing PTT selects that input when the
+user enables it. The helper releases PTT on microphone or page disconnect, missing audio and a three-minute limit.
+USRP has no exclusive session or delivery acknowledgment: concurrent senders can interfere and must be stopped before
+use. The helper does not change the radio-side protocol. Setup is in [USB network mode](../user/15-usb-network.md#computer-microphone-in-the-radio-page).
+
 **Coexistence with the IP gateway**: the gateway answers the radio's own address on ICMP, DHCP and UDP 3334, and
 forwards everything else addressed to radio IDs and talkgroups over the air ([usb-network.md](usb-network.md) 3). The
 USRP port becomes a third local UDP port of the radio's address; the gateway's air side and the voice side share the

@@ -26,6 +26,11 @@ void debuglink_view_position(uint8_t part, dl_text_t *t)
 		dl_text_deg(t, "set.pos_lat", c.fix_lat);
 		dl_text_deg(t, "set.pos_lon", c.fix_lon);
 		dl_text(t, "set.pos_alt_m=%d\n", (int)c.fix_alt_m);
+#if CONFIG_RTC
+		static const char *const rtc_status[] = { "unset", "ready", "error" };
+		uint8_t rtc = position_rtc_status();
+		dl_text(t, "pos.rtc=%s\n", rtc_status[rtc < 3 ? rtc : POSITION_RTC_ERROR]);
+#endif
 #if CONFIG_GPS
 		// The board's receiver (board_t.gps): the module heard, powered and listened to now, its counters and rate.
 		// Here, not with the pos.gps_* fix keys: with them the aprs section outgrew a reply on radios with APRS

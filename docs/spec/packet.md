@@ -97,6 +97,9 @@ not critical) and `packet_tx_pending` says one waits.
 3. SEND: `board.afsk->tx_start`; at most 6 s.
 4. Back: transmitter off; a retuned job retunes the user's channel exactly as it was.
 
+While a KISS packet-mode job is keyed, the status pill says "TX PACKET" and Home says "SENDING". APRS jobs instead
+say "TX APRS". The normal display returns when the job ends or is aborted.
+
 PTT, a channel change or any request other than beeps, DMR focus and settings aborts a job. During dual watch a
 retuned job interrupts the watch (aprs.md 6). The radio's TX timeout applies as for PTT.
 

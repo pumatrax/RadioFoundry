@@ -4690,8 +4690,24 @@ static const char *info_body(void)
 	switch (ui_frame()->arg) {
 	case INFO_POSITION: {
 		ui_position_t p;
-		if (!ui_svc_position(&p)) {
+		if (!ui_svc_position_screen(&p)) {
 			sb_str(&b, TR(POS_BODY_NO_GPS_OR_OFF, "No GPS, or it is off (Settings > Location)"));
+		} else if (p.computer) {
+			sb_str(&b, TR(POS_VALUE_COMPUTER, "Computer"));
+			sb_chr(&b, '\n');
+			if (!p.fix) {
+				sb_str(&b, TR(GPS_EMPTY_NO_FIX, "No fix yet"));
+			} else {
+				sb_coord(&b, p.lat_e7, 'N', 'S');
+				sb_chr(&b, ' ');
+				sb_coord(&b, p.lon_e7, 'E', 'W');
+				if (p.alt_ok) {
+					sb_chr(&b, '\n');
+					sb_str(&b, TR(POS_BODY_ALTITUDE, "Altitude "));
+					sb_i32(&b, p.alt_m);
+					sb_str(&b, " m");
+				}
+			}
 		} else if (!p.fix) {
 			// GGA counts only satellites a fix uses
 			sb_str(&b, TR(POS_BODY_NO_FIX_GO_OUTSIDE, "No fix yet. Go outside, away from buildings."));

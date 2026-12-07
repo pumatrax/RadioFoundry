@@ -11,6 +11,8 @@ static bool fix_available, time_available, record_available, summary_available;
 static uint8_t installed_count;
 static uint32_t summary_reads, list_reads, store_generation;
 static bool change_generation_on_summary, change_generation_on_record;
+static int32_t test_latitude;
+static uint32_t test_utc_hms = 185019u;
 static satellite_record_t stored_record;
 static satellite_record_summary_t stored_summary;
 static satellite_record_summary_t second_summary;
@@ -112,7 +114,7 @@ uint8_t position_fix_for_satellite(position_fix_t *out, uint32_t now_ms)
 	(void)now_ms;
 	if (!fix_available || out == NULL)
 		return POSITION_SRC_NONE;
-	*out = (position_fix_t){ .lat = 0, .lon = 0, .alt_m = 0 };
+	*out = (position_fix_t){ .lat = test_latitude, .lon = 0, .alt_m = 0 };
 	return POSITION_SRC_FIXED;
 }
 
@@ -122,7 +124,7 @@ bool position_utc_fields(uint32_t *date_ddmmyy, uint32_t *utc_hms, uint32_t now_
 	if (!time_available || date_ddmmyy == NULL || utc_hms == NULL)
 		return false;
 	*date_ddmmyy = 270600u;
-	*utc_hms = 185019u;
+	*utc_hms = test_utc_hms;
 	return true;
 }
 
@@ -262,6 +264,7 @@ static void test_scan_cache_and_summary(void)
 	CHECK(status == SATELLITE_SERVICE_SCAN_COMPLETE && start_ms == 2000u);
 
 	installed_count = 1u;
+	store_generation++;
 	summary_reads = 0u;
 	list_reads = 0u;
 	CHECK(!satellite_service_scan_request(&service, true, 302001u, NULL));
@@ -358,22 +361,130 @@ static void test_scan_result_keeps_rank_and_record_index_together(void)
 	satellite_service_t service = { 0 };
 	service.scan_total = 2u;
 	service.scan_result_count = 2u;
-	service.scan_results[0] = satellite_pass_summary_pack(1u, 34u, 40u, false);
-	service.scan_results[1] = satellite_pass_summary_pack(0u, 17u, 50u, false);
+	service.scan_results[0] = satellite_pass_summary_pack(1u, 34u, 40u);
+	service.scan_results[1] = satellite_pass_summary_pack(0u, 17u, 50u);
 	uint32_t packed;
-	int64_t aos_s;
-	service.scan_results[0] = satellite_pass_summary_set_aos_remainder(service.scan_results[0], 20u);
-	service.scan_results[1] = satellite_pass_summary_set_aos_remainder(service.scan_results[1], 40u);
-	CHECK(satellite_service_scan_result(&service, 0u, &packed, &aos_s));
-	CHECK(satellite_pass_summary_index(packed) == 1u && aos_s == 2000);
+	int64_t aos_s, los_s;
+	service.scan_aos_offset_s[1] = 2000u;
+	service.scan_los_offset_s[1] = 2600u;
+	service.scan_aos_offset_s[0] = 1000u;
+	service.scan_los_offset_s[0] = 1600u;
+	CHECK(satellite_service_scan_result(&service, 0u, &packed, &aos_s, &los_s));
+	CHECK(satellite_pass_summary_index(packed) == 1u && aos_s == 2000 && los_s == 2600);
 	CHECK(satellite_pass_eta_minutes(aos_s, 0) == 34u);
 	CHECK(satellite_pass_eta_minutes(aos_s, 60) == 33u);
 	CHECK(satellite_pass_eta_minutes(aos_s, 2000) == 0u);
-	CHECK(satellite_service_scan_result(&service, 1u, &packed, &aos_s));
+	CHECK(!satellite_pass_is_visible(aos_s, los_s, 1999));
+	CHECK(satellite_pass_is_visible(aos_s, los_s, 2000));
+	CHECK(satellite_pass_is_visible(aos_s, los_s, 2599));
+	CHECK(!satellite_pass_is_visible(aos_s, los_s, 2600));
+	CHECK(satellite_service_scan_result(&service, 1u, &packed, &aos_s, &los_s));
 	CHECK(satellite_pass_summary_index(packed) == 0u && aos_s == 1000);
-	service.scan_results[0] = satellite_pass_summary_set_aos_remainder(
-		satellite_pass_summary_pack(1u, 1440u, 40u, false), 30u);
-	CHECK(satellite_service_scan_result(&service, 0u, &packed, &aos_s) && aos_s == 86370);
+	service.scan_aos_offset_s[1] = 86370u;
+	CHECK(satellite_service_scan_result(&service, 0u, &packed, &aos_s, &los_s) && aos_s == 86370);
+}
+
+static void test_pass_rolls_forward_without_replacing_the_list(void)
+{
+	satellite_service_t service;
+	installed_count = 1u;
+	summary_available = record_available = fix_available = time_available = true;
+	satellite_service_init(&service);
+	satellite_service_scan_request(&service, true, 1000u, NULL);
+	uint32_t now = 1000u;
+	for (unsigned i = 0u; i < 20000u && service.scan_status == SATELLITE_SERVICE_SCAN_RUNNING; i++, now += 10u)
+		satellite_service_scan_step(&service, now);
+	CHECK(service.scan_status == SATELLITE_SERVICE_SCAN_COMPLETE && service.scan_result_count == 1u);
+	if (service.scan_result_count != 1u)
+		return;
+	uint32_t packed;
+	int64_t first_aos, first_los;
+	CHECK(satellite_service_scan_result(&service, 0u, &packed, &first_aos, &first_los));
+	uint8_t first_peak = satellite_pass_summary_maximum_elevation(packed);
+	uint32_t los_offset = service.scan_los_offset_s[0];
+	CHECK(los_offset > 0u);
+	service.scan_total = 2u;
+	service.scan_result_count = 2u;
+	service.scan_results[1] = satellite_pass_summary_pack(1u, 42u, 23u);
+	service.scan_aos_offset_s[1] = los_offset + 1000u;
+	service.scan_los_offset_s[1] = los_offset + 1600u;
+	uint32_t other_result = service.scan_results[1];
+	now = service.scan_start_ms + los_offset * 1000u;
+	service.next_scan_validation_ms = now + 60000u;
+	satellite_service_scan_step(&service, now);
+	CHECK(service.scan_status == SATELLITE_SERVICE_SCAN_COMPLETE && service.scan_refreshing);
+	CHECK(service.scan_result_count == 2u && service.scan_results[1] == other_result);
+	for (unsigned i = 0u; i < 20000u && service.scan_refreshing; i++) {
+		now += 10u;
+		satellite_service_scan_step(&service, now);
+	}
+	CHECK(service.scan_status == SATELLITE_SERVICE_SCAN_COMPLETE && !service.scan_refreshing);
+	CHECK(service.scan_result_count == 2u && service.scan_results[1] == other_result);
+	int64_t next_aos, next_los;
+	CHECK(satellite_service_scan_result(&service, 0u, &packed, &next_aos, &next_los));
+	CHECK(next_aos > first_los && next_los > next_aos);
+	CHECK(satellite_pass_summary_maximum_elevation(packed) != first_peak);
+}
+
+static void test_open_list_validates_inputs_without_rescanning_unchanged_data(void)
+{
+	satellite_service_t service;
+	installed_count = 1u;
+	summary_available = record_available = fix_available = time_available = true;
+	test_latitude = 0;
+	test_utc_hms = 185019u;
+	satellite_service_init(&service);
+	satellite_service_scan_request(&service, true, 1000u, NULL);
+	service.scan_status = SATELLITE_SERVICE_SCAN_COMPLETE;
+	service.scan_cache_valid = true;
+	test_utc_hms = 185119u;
+	satellite_service_scan_step(&service, 61000u);
+	CHECK(service.scan_status == SATELLITE_SERVICE_SCAN_COMPLETE && service.scan_cache_valid);
+	satellite_service_scan_request(&service, false, 61001u, NULL);
+	test_utc_hms = 185619u;
+	satellite_service_scan_request(&service, true, 361000u, NULL);
+	CHECK(service.scan_status == SATELLITE_SERVICE_SCAN_COMPLETE && service.scan_cache_valid);
+	test_latitude = 40000;
+	test_utc_hms = 185719u;
+	satellite_service_scan_step(&service, 421000u);
+	CHECK(service.scan_status == SATELLITE_SERVICE_SCAN_RUNNING && !service.scan_cache_valid);
+
+	service.scan_status = SATELLITE_SERVICE_SCAN_COMPLETE;
+	service.scan_cache_valid = true;
+	fix_available = false;
+	satellite_service_scan_step(&service, 481000u);
+	CHECK(service.scan_status == SATELLITE_SERVICE_SCAN_UNAVAILABLE && !service.scan_cache_valid);
+	fix_available = true;
+	test_utc_hms = 185919u;
+	satellite_service_scan_step(&service, 541000u);
+	CHECK(service.scan_status == SATELLITE_SERVICE_SCAN_RUNNING);
+	test_latitude = 0;
+	test_utc_hms = 185019u;
+}
+
+static void test_no_following_pass_is_removed(void)
+{
+	satellite_service_t service;
+	installed_count = 1u;
+	summary_available = record_available = fix_available = time_available = true;
+	satellite_service_init(&service);
+	satellite_service_scan_request(&service, true, 1000u, NULL);
+	service.scan_status = SATELLITE_SERVICE_SCAN_COMPLETE;
+	service.scan_cache_valid = true;
+	service.scan_latitude_e7 = 900000000;
+	service.scan_result_count = 1u;
+	service.scan_results[0] = satellite_pass_summary_pack(0u, 0u, 30u);
+	service.scan_los_offset_s[0] = 1u;
+	service.next_scan_validation_ms = 1000000u;
+	uint32_t now = 2000u;
+	satellite_service_scan_step(&service, now);
+	CHECK(service.scan_refreshing);
+	for (unsigned i = 0u; i < 20000u && service.scan_refreshing; i++) {
+		now += 10u;
+		satellite_service_scan_step(&service, now);
+	}
+	CHECK(service.scan_status == SATELLITE_SERVICE_SCAN_COMPLETE && !service.scan_refreshing);
+	CHECK(service.scan_result_count == 0u);
 }
 
 int main(void)
@@ -388,6 +499,9 @@ int main(void)
 	test_inventory_failure_and_generation_race();
 	test_tracking_rejects_bad_record();
 	test_scan_result_keeps_rank_and_record_index_together();
+	test_pass_rolls_forward_without_replacing_the_list();
+	test_open_list_validates_inputs_without_rescanning_unchanged_data();
+	test_no_following_pass_is_removed();
 	if (failures != 0) {
 		printf("satelliteServiceTest FAILED (%d checks, %d failures)\n", checks, failures);
 		return 1;

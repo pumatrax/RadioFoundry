@@ -176,20 +176,27 @@ static void draw_status(const ui_position_t *p, int y)
 	sbuf_t b;
 	const font_t *big = gfx_width() >= 200 ? ui_layout.large : ui_layout.medium;
 	bool grid = page_count() == PG_GRID && p->fix;	// the Grid page's facts here too
-	gfx_text(big, 0, y, fix_word(p), p->fix ? ui_col.rx : ui_col.warn);
+	gfx_text(big, 0, y, p->computer ? TR(POS_VALUE_COMPUTER, "Computer") : fix_word(p),
+		 p->fix ? ui_col.rx : ui_col.warn);
 	if (grid) {
 		char loc[7];
 		locator(loc, p->lat_e7, p->lon_e7);
 		gfx_text(big, gfx_width() - gfx_text_width(big, loc) - 2, y, loc, ui_col.fg);
 	}
 	y += big->h + 1;
-	sb_init(&b, buf, sizeof buf);
-	sb_u32(&b, p->sats, 1);
-	sb_str(&b, TR(GPS_BODY_USED, " used, "));
-	sb_u32(&b, p->in_view, 1);
-	sb_str(&b, TR(GPS_BODY_SEEN, " seen"));
-	if (!row(&y, TR(GPS_LABEL_SATS, "Sats"), buf, ui_col.fg))
+	if (p->computer && !p->fix) {
+		row(&y, "", TR(GPS_EMPTY_NO_FIX, "No fix yet"), ui_col.warn);
 		return;
+	}
+	if (!p->computer) {
+		sb_init(&b, buf, sizeof buf);
+		sb_u32(&b, p->sats, 1);
+		sb_str(&b, TR(GPS_BODY_USED, " used, "));
+		sb_u32(&b, p->in_view, 1);
+		sb_str(&b, TR(GPS_BODY_SEEN, " seen"));
+		if (!row(&y, TR(GPS_LABEL_SATS, "Sats"), buf, ui_col.fg))
+			return;
+	}
 	if (p->fix) {
 		sb_init(&b, buf, sizeof buf);
 		sb_coord(&b, p->lat_e7, 'N', 'S');
@@ -471,12 +478,15 @@ static void gps_draw(void)
 	ui_position_t p;
 	gfx_clear(ui_col.bg);
 	int y = ui_draw_top(ui_view(), &ui_st, "GPS", tr(page_names[page])) + 2;
-	if (!ui_svc_position(&p)) {
+	if (!ui_svc_position_screen(&p)) {
 		gfx_text(ui_layout.small, 0, y, TR(GPS_WHY_NO_GPS_OR_OFF, "No GPS, or it is off"), ui_col.warn);
 		gfx_text(ui_layout.small, 0, y + ui_layout.small->h + 2,
 			TR(GPS_FIX_SETTINGS_LOCATION, "Settings > Location"), ui_col.dim);
 	} else {
-		switch (page) {
+		if (p.computer && (page == PG_SKY || page == PG_SIGNAL)) {
+			gfx_text(ui_layout.small, 0, y,
+				 TR(GPS_EMPTY_HOST_SATELLITES, "No satellite data"), ui_col.dim);
+		} else switch (page) {
 		case PG_SKY: draw_sky(&p, y); break;
 		case PG_SIGNAL: draw_signal(&p, y); break;
 		case PG_GRID: draw_grid(&p, y); break;

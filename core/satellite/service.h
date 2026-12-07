@@ -63,6 +63,8 @@ typedef struct {
 	uint32_t next_tracking_ms;
 
 	uint32_t scan_results[SATELLITE_SERVICE_SCAN_MAX_RECORDS];
+	uint32_t scan_aos_offset_s[SATELLITE_SERVICE_SCAN_MAX_RECORDS];
+	uint32_t scan_los_offset_s[SATELLITE_SERVICE_SCAN_MAX_RECORDS];
 	char scan_summary_names[SATELLITE_SERVICE_SCAN_MAX_RECORDS][SATELLITE_RECORD_BRIEF_NAME_MAX];
 	uint32_t scan_oldest_tle_epoch;
 	int64_t scan_start_utc_s;
@@ -76,8 +78,11 @@ typedef struct {
 	uint8_t scan_result_count;
 	bool scan_search_started;
 	bool scan_cache_valid;
-	uint32_t scan_completed_ms;
+	bool scan_watching;
+	bool scan_refreshing;
+	uint8_t scan_refresh_rank;
 	uint32_t next_scan_ms;
+	uint32_t next_scan_validation_ms;
 	uint32_t store_generation;
 } satellite_service_t;
 
@@ -96,7 +101,7 @@ void satellite_service_path_view(const satellite_service_t *service, satellite_p
 void satellite_service_scan_state(const satellite_service_t *service, uint8_t *status, uint8_t *completed,
 				  uint8_t *total, uint8_t *passes, int64_t *start_utc_s, uint32_t *start_ms);
 bool satellite_service_scan_result(const satellite_service_t *service, uint8_t rank, uint32_t *packed,
-				   int64_t *aos_s);
+				   int64_t *aos_s, int64_t *los_s);
 bool satellite_service_summary(const satellite_service_t *service, uint8_t record_index,
 			       satellite_record_brief_t *summary);
 bool satellite_service_oldest_tle_epoch(const satellite_service_t *service, uint32_t *epoch);

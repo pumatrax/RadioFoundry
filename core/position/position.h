@@ -72,10 +72,15 @@ uint8_t position_fix(position_fix_t *out, uint32_t now_ms);
 #if CONFIG_SATELLITE_TLE
 // For satellite prediction: use the selected source, falling back to an altitude-bearing fixed position
 uint8_t position_fix_for_satellite(position_fix_t *out, uint32_t now_ms);
-// Set or read the volatile UTC clock. GPS and host RMC sentences synchronize it while available.
+// Set or read UTC. GPS and host RMC sentences synchronize it while available.
 bool position_set_utc(uint32_t date_ddmmyy, uint32_t utc_hms, uint32_t now_ms);
 void position_clock_tick(uint32_t now_ms);
 bool position_utc_fields(uint32_t *date_ddmmyy, uint32_t *utc_hms, uint32_t now_ms);
+#if CONFIG_RTC
+enum { POSITION_RTC_UNSET, POSITION_RTC_READY, POSITION_RTC_ERROR };
+void position_clock_restore(uint32_t now_ms);
+uint8_t position_rtc_status(void);
+#endif
 #endif
 // The same for a DMR report (LRRP), with the ambiguity setting applied; err_m the error estimate in meters, the blur
 // included

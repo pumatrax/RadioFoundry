@@ -226,9 +226,10 @@ uint8_t ui_svc_ars_state(void);
 // --- Location ---
 typedef struct {
 	bool fix;
+	bool computer;		// the position comes from the computer, not the board GPS
 	uint8_t sats;		// used in the fix
 	int32_t lat_e7, lon_e7;	// degrees x 1e7
-	int16_t alt_m;
+	int32_t alt_m;
 	bool alt_ok;
 	uint8_t mode;		// 1 no fix, 2 2D, 3 3D, 0 unknown (CONFIG_GPS_SKY)
 	uint8_t in_view;	// satellites the receiver reports: ui_svc_gps_sat 0 .. in_view - 1
@@ -237,6 +238,7 @@ typedef struct {
 	uint32_t utc_hms;	// hhmmss, 0xFFFFFFFF unknown
 } ui_position_t;
 bool ui_svc_position(ui_position_t *out);	// false: no GPS on this radio (or off)
+bool ui_svc_position_screen(ui_position_t *out);	// Position screen, including the selected computer source
 #if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
 bool ui_svc_position_save_gps(void);	// save the current fresh board fix as the fixed-position fallback
 #endif

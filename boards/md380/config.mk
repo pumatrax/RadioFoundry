@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+BOARD_NOT_WRITTEN += RTC	# RTC board integration is not written
 # MD-380 feature defaults (config/features.mk lists them all). 848 KB for code and read-only data: flash sectors 3-10;
 # the codec sector 11 is never linked into (boards/md380/memory.ld, docs/spec/codec-placement.md).
 # 160x128 display. The case edge crowds the top row and the two left columns (seen on the radio, 2026-10-16);

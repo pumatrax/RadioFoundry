@@ -18,7 +18,7 @@ the UI in `core/ui/ui_position.c` and Settings > Location, the debug link in `co
 | DMR GPS Info in voice calls ([dmr-voice.md](dmr-voice.md) 3.1) | `CONFIG_DMR_GPS` | `position_now`: the position, its error, the "Send in DMR calls" setting. A channel's codeplug setting turns it on for that channel too |
 | LRRP answers and triggered reports ([dmr-data.md](dmr-data.md) 6) | `CONFIG_DMR_LRRP` | `position_report` through the data service's `ownPosition` hook |
 | APRS beacons ([aprs.md](aprs.md) 7) | `CONFIG_APRS` | `position_fix` (exact; the AX.25 packet formats its own ambiguity, the DMR report gets `position_blur`) |
-| Tools > Position ([ui.md](ui.md) 2.3) | `CONFIG_GPS` | `position_gps`, `position_gps_sat` |
+| Tools > Position ([ui.md](ui.md) 2.3) | `CONFIG_GPS` or `CONFIG_POSITION_HOST` | board GPS or selected host fix |
 
 | Switch | Set by | Builds |
 |---|---|---|
@@ -49,13 +49,24 @@ whether the port has received data, a GGA sentence was rejected, or the receiver
   altitude-bearing fixed position if that source is unavailable. In Auto it prefers GPS, then an altitude-bearing
   fixed position, then a fresh altitude-bearing host fix. A fixed position without altitude does not hide a host fix
   that has altitude.
-- Satellite UTC is a volatile running clock, independent of the selected coordinate source. A valid GPS RMC sets it;
+- Satellite UTC is a running clock, independent of the selected coordinate source. A valid GPS RMC sets it;
   host RMC sets it while no valid GPS RMC has arrived in 60 s. Manual entry sets it immediately; the next eligible
-  RMC synchronizes it again. It advances from the monotonic timer even after the input stops, and is cleared on restart.
+  RMC synchronizes it again. It advances from the monotonic timer even after the input stops.
   The radio task advances it regularly across timer wraps. Two-digit years are 1980-2079; after that range UTC is
   unavailable rather than wrapping into 1980.
-- Host positions are not saved across a restart. A fixed position persists, but UTC must be set or synchronized
-  again after every restart.
+- Host positions are not saved across a restart. A fixed position persists. With `CONFIG_RTC`, a board calendar
+  restores valid UTC on startup; otherwise UTC must be set or synchronized again. Manual updates and the first
+  eligible RMC are saved promptly. Later RMC updates are saved at most once per minute; failures retry after five
+  seconds. The write runs outside the position lock, and an update during a write remains pending. A missing,
+  invalid or failed calendar never supplies UTC. Whether it runs during power-off depends on the board's backup power.
+  The STM32 driver uses LSE without resetting the backup domain. It reserves backup register 16 as a validity marker,
+  clears it before changing the calendar and restores it only after a successful write. Other backup registers are left
+  intact. The marker distinguishes 1980-1999 from 2080 onward, which is outside the supported range. An incompatible
+  RTC clock source or failed register synchronization is reported as an error.
+- Tools > Position shows a selected fresh computer fix as Computer, including coordinates and available altitude,
+  speed and UTC. When Computer is selected but has no fresh fix, it says No fix yet. In Auto, the screen shows the
+  computer fix when it is the active source. Host fixes expire after 60 seconds. Satellite details are unavailable
+  for a computer fix; the status strip's GPS icon continues to describe only the board receiver.
 - **Save GPS position** in Settings > Location copies the current fresh board fix into the fixed-position settings.
   In Auto, that saved coordinate is used after fresh GPS and host fixes are unavailable, including while GPS acquires
   a fix after startup. Saving requires a current GPS fix and does not change the selected source.
@@ -164,6 +175,7 @@ APRS or not:
 | `pos.lat`, `pos.lon`, `pos.err_m`, `pos.age_s` | the position a DMR report would carry now |
 | `set.pos_alt_m` | fixed altitude in meters, -32768 when unset |
 | `pos.utc_valid`, `pos.utc_date`, `pos.utc_time` | clock validity and, when valid, `DDMMYY` and `HHMMSS` (`CONFIG_SATELLITE_TLE`) |
+| `pos.rtc` | in `aprs_set`: `unset`, `ready`, or `error` (`CONFIG_RTC`); ready means a valid calendar was read or written, not that power-off retention is verified |
 | `pos.gps_heard`, `pos.gps_fix`, `pos.gps_sats` | the board GPS (`CONFIG_GPS`) |
 | `set.aprs_pos_src`, `set.aprs_dmr_gps`, `set.pos_ambiguity`, `set.pos_lat`, `set.pos_lon` | the settings (the settings part of the view, `aprs_set`) |
 | `pos.gps_present`, `pos.gps_on` | in `aprs_set`, after the settings (the `aprs` part is full on radios with APRS receive): the module was heard; it is powered and listened to now (`board_t.gps`, `CONFIG_GPS`) |
@@ -178,5 +190,8 @@ ambiguity, and its NMEA operation (host half), are answered by the position serv
 |---|---|
 | `tests/host/radioCoreTest.c` `test_position` (a build without APRS) | GPS fix to LRRP and the Position screen; UTC date retained from void RMC through a valid GGA, independent UTC when Fixed is selected; saving a current GPS fix to persistent fixed fallback and using it after the live fix ages out; "Send in DMR calls" saved with its own marker and back after a restart; GPS Info sent with it on, not with it off; the fixed position on a radio without a GPS answers LRRP and goes out in calls after a restart; source GPS excludes the fixed position; a record APRS stored before; defaults |
 | `tests/host/aprsRadioTest.c` | APRS saves its settings without changing the position's; the host NMEA path |
+| `tests/host/radioCoreTest.c` `test_position_rtc` | RTC restore, invalid data, write failure and retry, concurrent updates, and GPS/host priority |
+| `tests/host/stm32RtcTest.c` | calendar register logic and failure paths in a register model; actual register timing and backup power need hardware |
+| `tests/hil/test_satellite.py` `test_rtc_survives_restart` | opt-in software restart; it does not establish power-off retention |
 | `tests/host/uiFlowTest.c` | the Settings > Location rows, the Fixed position page and its editor |
 | `tests/hil/test_gps.py` (opt-in) | the position keys and settings on the radio, with and without APRS |

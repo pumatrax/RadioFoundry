@@ -14,11 +14,12 @@
 _Static_assert(sizeof(satellite_tracking_workspace_t) >= sizeof(satellite_record_t),
 	       "satellite tracking workspace must hold a catalog record");
 
-static bool observer_moved(const satellite_pass_search_t *search, const position_fix_t *fix)
+bool satellite_observer_moved(int32_t latitude_e7, int32_t longitude_e7, int32_t altitude_m,
+			      const position_fix_t *fix)
 {
-	int64_t latitude_delta = (int64_t)search->latitude_e7 - fix->lat;
-	int64_t longitude_delta = (int64_t)search->longitude_e7 - fix->lon;
-	int32_t altitude_delta = (int32_t)search->altitude_m - fix->alt_m;
+	int64_t latitude_delta = (int64_t)latitude_e7 - fix->lat;
+	int64_t longitude_delta = (int64_t)longitude_e7 - fix->lon;
+	int32_t altitude_delta = altitude_m - fix->alt_m;
 	return latitude_delta > SATELLITE_OBSERVER_POSITION_TOLERANCE_E7 ||
 	       latitude_delta < -SATELLITE_OBSERVER_POSITION_TOLERANCE_E7 ||
 	       longitude_delta > SATELLITE_OBSERVER_POSITION_TOLERANCE_E7 ||
@@ -129,7 +130,8 @@ satellite_tracking_status_t satellite_tracking_update(satellite_tracking_t *trac
 		return tracking->status;
 	}
 	if (tracking->pass_search_started && tracking->observation.elevation_tenths_deg < 0 &&
-	    observer_moved(&tracking->pass_search, fix)) {
+	    satellite_observer_moved(tracking->pass_search.latitude_e7, tracking->pass_search.longitude_e7,
+				     tracking->pass_search.altitude_m, fix)) {
 		tracking->pass_search_started = false;
 		tracking->pass_forecast_valid = false;
 	}

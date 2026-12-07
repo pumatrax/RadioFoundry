@@ -68,9 +68,12 @@ Once the pass path is predicted, retain that arc for the pass. While the satelli
 position marker; do not restart the path for observer-position drift. Resume prediction after the pass ends so the next
 upcoming arc can be shown.
 
-The completed pass list is cached for five minutes. Returning from a satellite details screen reuses the same results
-while that cache is fresh; an expired or absent cache starts a new scan. While the pass list remains open, it checks
-once per minute for an expired cache and requests a new scan. It shows prediction progress while the scan runs.
+The completed pass list is cached and reused on return from a satellite details screen while its inputs remain valid.
+While the list remains open, each completed
+pass is replaced in place by that satellite's next pass, using bounded prediction steps. The other rows and selection
+stay in place during replacement; a satellite without another pass within 24 hours is removed. An ended pass shows `--:--` without an
+elevation until its replacement is ready. Position, UTC and inventory are checked once per minute: changed inputs
+restart the scan, and unavailable inputs make the list unavailable until they return.
 
 ## 3. Doppler compensation
 
@@ -124,7 +127,8 @@ Reacquiring valid inputs may resume tracking only while the same satellite and f
 Tools > Satellite first predicts passes for every locally installed TLE using one current GPS position and UTC
 snapshot. The list is ordered by AOS, shows time to AOS in hours and minutes (`H:MM`) and maximum elevation, and
 reports prediction progress. Missing position, altitude or valid UTC leaves the list unavailable instead of using stale
-inputs. Its AOS countdown updates as time passes from the scan's UTC snapshot. The pass list shows the age of the oldest
+inputs. Its AOS countdown updates as time passes from the scan's UTC snapshot, changes to `Now` at AOS, and is
+replaced with the next pass and its maximum elevation after LOS. Rows stay in their initial order while open. The pass list shows the age of the oldest
 stored TLE when UTC is available, updates it as time passes, and warns once per inventory generation when it reaches
 14 days. TLEs fetched together can have different epochs. When prediction completes with passes, the first pass is
 focused; returning from details preserves the selected row while the results remain available. Selecting a pass persists its record,

@@ -30,6 +30,11 @@ static struct {
 	bool clock_valid;
 	int64_t clock_seconds;
 	uint32_t clock_ms;
+#if CONFIG_RTC
+	bool rtc_dirty, rtc_force, rtc_attempted, rtc_source_seen;
+	uint8_t rtc_status;
+	uint32_t rtc_generation, rtc_attempt_ms;
+#endif
 #if CONFIG_GPS && CONFIG_POSITION_HOST
 	bool gps_clock_valid;
 	uint32_t gps_clock_ms;
@@ -301,15 +306,74 @@ bool position_set_utc(uint32_t date_ddmmyy, uint32_t utc_hms, uint32_t now_ms)
 	p.clock_seconds = seconds;
 	p.clock_ms = now_ms;
 	p.clock_valid = true;
+#if CONFIG_RTC
+	p.rtc_dirty = true;
+	p.rtc_force = true;
+	p.rtc_generation++;
+#endif
 	UNLOCK();
 	return true;
 }
+
+#if CONFIG_RTC
+void position_clock_restore(uint32_t now_ms)
+{
+	uint32_t date, time;
+	int64_t seconds;
+	hal_rtc_result_t result = board.rtc != NULL && board.rtc->read != NULL ?
+		board.rtc->read(&date, &time) : HAL_RTC_ERROR;
+	LOCK();
+	if (result == HAL_RTC_VALID && utc_from_fields(date, time, &seconds)) {
+		if (!p.clock_valid) {
+			p.clock_seconds = seconds;
+			p.clock_ms = now_ms;
+			p.clock_valid = true;
+		}
+		p.rtc_status = POSITION_RTC_READY;
+	} else {
+		p.rtc_status = result == HAL_RTC_UNSET ? POSITION_RTC_UNSET : POSITION_RTC_ERROR;
+	}
+	UNLOCK();
+}
+
+uint8_t position_rtc_status(void)
+{
+	LOCK();
+	uint8_t status = p.rtc_status;
+	UNLOCK();
+	return status;
+}
+#endif
 
 void position_clock_tick(uint32_t now_ms)
 {
 	LOCK();
 	clock_advance(now_ms);
+#if CONFIG_RTC
+	bool write = p.clock_valid && p.rtc_dirty &&
+		(p.rtc_force || !p.rtc_attempted ||
+		 (uint32_t)(now_ms - p.rtc_attempt_ms) >= (p.rtc_status == POSITION_RTC_ERROR ? 5000u : 60000u));
+	int64_t seconds = p.clock_seconds;
+	uint32_t generation = p.rtc_generation;
+	if (write) {
+		p.rtc_force = false;
+		p.rtc_attempted = true;
+		p.rtc_attempt_ms = now_ms;
+	}
+#endif
 	UNLOCK();
+#if CONFIG_RTC
+	if (write) {
+		uint32_t date, time;
+		bool ok = utc_to_fields(seconds, &date, &time) && board.rtc != NULL && board.rtc->write != NULL &&
+			board.rtc->write(date, time);
+		LOCK();
+		p.rtc_status = ok ? POSITION_RTC_READY : POSITION_RTC_ERROR;
+		if (ok && p.rtc_generation == generation)
+			p.rtc_dirty = false;
+		UNLOCK();
+	}
+#endif
 }
 #endif
 
@@ -449,6 +513,14 @@ void position_nmea(const char *s, size_t n, bool gps, uint32_t now_ms)
 			p.clock_seconds = nmea_seconds;
 			p.clock_ms = now_ms;
 			p.clock_valid = true;
+#if CONFIG_RTC
+			p.rtc_dirty = true;
+			p.rtc_generation++;
+			if (!p.rtc_source_seen) {
+				p.rtc_force = true;
+				p.rtc_source_seen = true;
+			}
+#endif
 #if CONFIG_GPS && CONFIG_POSITION_HOST
 			if (gps) {
 				p.gps_clock_valid = true;

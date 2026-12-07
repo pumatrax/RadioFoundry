@@ -37,6 +37,14 @@ TESTS   := dmrFecTest dmrSoftBptcTest dmrSoftCombTest sfrTest dmrDataTest dmrDat
 
 all: run
 
+TESTS += stm32RtcTest
+stm32RtcTest: stm32RtcTest.c $(ROOT)/platform/stm32f4/rtc.c $(ROOT)/hal/hal_rtc.h $(CORE)/position/utc.h
+	$(CC) $(CFLAGS) -I$(ROOT) -I$(ROOT)/hal -DCONFIG_SATELLITE_TLE=1 -DCONFIG_RTC=1 -o $@ stm32RtcTest.c
+
+run: run-rtc
+run-rtc: stm32RtcTest
+	./stm32RtcTest
+
 dmrFecTest: dmrFecTest.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrFec.h
 	$(CC) $(CFLAGS) -o $@ dmrFecTest.c $(CORE)/dmr/fec/dmrFec.c
 
@@ -403,10 +411,12 @@ radioCoreTestAprs: $(RCAPRS) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dm
                    $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/aprs/*.h $(CORE)/packet/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -o $@ $(RCAPRS) -lm
 
-radioCoreTestAprsSatellite: $(RCAPRS) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
+radioCoreTestAprsSatellite: $(RCAPRS) $(CORE)/debuglink/debuglink_position.c $(CORE)/debuglink/debuglink_aprs.c \
+                            $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
                             $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/aprs/*.h $(CORE)/packet/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 \
-		-DCONFIG_SATELLITE_TLE=1 -o $@ $(RCAPRS) -lm
+		-DCONFIG_SATELLITE_TLE=1 -DCONFIG_RTC=1 -o $@ $(RCAPRS) $(CORE)/debuglink/debuglink_position.c \
+		$(CORE)/debuglink/debuglink_aprs.c -lm
 
 # The same with APRS over DMR only (CONFIG_APRS_AFSK=0): the engine and the DMR backend, nothing of AX.25 compiled
 TESTS   += radioCoreTestAprsDmr

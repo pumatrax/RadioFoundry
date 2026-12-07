@@ -339,6 +339,11 @@ and the legend says them in words (P5). A monochrome panel draws everything in i
 screen says so and points to Settings > Location. Without `CONFIG_GPS_SKY` the same Tools row opens a page of text
 (fix, satellites, position, altitude).
 
+With the Computer position source selected, or a computer fix active in Auto, Status identifies it as Computer and
+shows its coordinates and available altitude, speed and UTC. An unavailable or stale selected computer fix shows
+No fix yet. Sky and Signal do not show the board receiver's satellites for a computer fix. The GPS icon remains the
+board receiver's status.
+
 ### 2.4 Contact editor
 
 With `CONFIG_CONTACT_EDIT` (DMR and the channel editor), New Contact (`contactedit`) makes a contact on the radio. It

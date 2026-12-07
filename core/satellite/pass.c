@@ -10,17 +10,9 @@
 #define SUMMARY_ETA_SHIFT 4u
 #define SUMMARY_ETA_MASK 0x7FFu
 #define SUMMARY_ELEVATION_SHIFT 15u
-#define SUMMARY_VISIBLE_BIT (1u << 22)
-#define SUMMARY_AOS_REMAINDER_SHIFT 23u
-#define SUMMARY_AOS_REMAINDER_MASK 0x3Fu
-
-bool satellite_pass_cache_fresh(bool cache_valid, uint32_t now_ms, uint32_t completed_ms)
-{
-	return cache_valid && (uint32_t)(now_ms - completed_ms) < SATELLITE_PASS_CACHE_MS;
-}
 
 uint32_t satellite_pass_summary_pack(uint8_t record_index, uint16_t aos_minutes,
-				     uint8_t maximum_elevation_deg, bool visible_now)
+				     uint8_t maximum_elevation_deg)
 {
 	if (aos_minutes > SUMMARY_ETA_MASK)
 		aos_minutes = SUMMARY_ETA_MASK;
@@ -28,8 +20,7 @@ uint32_t satellite_pass_summary_pack(uint8_t record_index, uint16_t aos_minutes,
 		maximum_elevation_deg = 90u;
 	return ((uint32_t)(record_index & 0x0Fu)) |
 		((uint32_t)aos_minutes << SUMMARY_ETA_SHIFT) |
-		((uint32_t)maximum_elevation_deg << SUMMARY_ELEVATION_SHIFT) |
-		(visible_now ? SUMMARY_VISIBLE_BIT : 0u);
+		((uint32_t)maximum_elevation_deg << SUMMARY_ELEVATION_SHIFT);
 }
 
 uint8_t satellite_pass_summary_index(uint32_t summary)
@@ -42,27 +33,9 @@ uint16_t satellite_pass_summary_aos_minutes(uint32_t summary)
 	return (uint16_t)((summary >> SUMMARY_ETA_SHIFT) & SUMMARY_ETA_MASK);
 }
 
-uint32_t satellite_pass_summary_set_aos_remainder(uint32_t summary, uint8_t remainder_s)
-{
-	if (remainder_s >= 60u)
-		remainder_s = 0u;
-	return (summary & ~(SUMMARY_AOS_REMAINDER_MASK << SUMMARY_AOS_REMAINDER_SHIFT)) |
-		((uint32_t)remainder_s << SUMMARY_AOS_REMAINDER_SHIFT);
-}
-
-uint8_t satellite_pass_summary_aos_remainder(uint32_t summary)
-{
-	return (uint8_t)((summary >> SUMMARY_AOS_REMAINDER_SHIFT) & SUMMARY_AOS_REMAINDER_MASK);
-}
-
 uint8_t satellite_pass_summary_maximum_elevation(uint32_t summary)
 {
 	return (uint8_t)((summary >> SUMMARY_ELEVATION_SHIFT) & 0x7Fu);
-}
-
-bool satellite_pass_summary_visible_now(uint32_t summary)
-{
-	return (summary & SUMMARY_VISIBLE_BIT) != 0u;
 }
 
 uint16_t satellite_pass_eta_minutes(int64_t aos_s, int64_t now_s)
@@ -72,6 +45,11 @@ uint16_t satellite_pass_eta_minutes(int64_t aos_s, int64_t now_s)
 		return 0u;
 	int64_t minutes = (delta + SECONDS_PER_MINUTE - 1) / SECONDS_PER_MINUTE;
 	return minutes > 1440 ? 1440u : (uint16_t)minutes;
+}
+
+bool satellite_pass_is_visible(int64_t aos_s, int64_t los_s, int64_t now_s)
+{
+	return now_s >= aos_s && now_s < los_s;
 }
 
 void satellite_pass_summary_insert(uint32_t *summaries, uint8_t *count, uint8_t capacity, uint32_t summary)

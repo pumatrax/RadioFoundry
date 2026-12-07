@@ -519,12 +519,12 @@ bool radio_get_satellite_pass(uint8_t rank, radio_satellite_pass_t *pass)
 		return false;
 	xSemaphoreTake(satellite_lock, portMAX_DELAY);
 	uint32_t packed;
-	int64_t aos_s;
+	int64_t aos_s, los_s;
 	int64_t scan_start_utc_s;
 	uint32_t scan_start_ms;
 	satellite_service_scan_state(satellite_service, NULL, NULL, NULL, NULL,
 				    &scan_start_utc_s, &scan_start_ms);
-	if (!satellite_service_scan_result(satellite_service, rank, &packed, &aos_s)) {
+	if (!satellite_service_scan_result(satellite_service, rank, &packed, &aos_s, &los_s)) {
 		xSemaphoreGive(satellite_lock);
 		return false;
 	}
@@ -533,7 +533,8 @@ bool radio_get_satellite_pass(uint8_t rank, radio_satellite_pass_t *pass)
 	pass->record_index = satellite_pass_summary_index(packed);
 	pass->aos_minutes = satellite_pass_eta_minutes(aos_s, now_utc_s);
 	pass->maximum_elevation_deg = satellite_pass_summary_maximum_elevation(packed);
-	pass->visible_now = satellite_pass_summary_visible_now(packed);
+	pass->visible_now = satellite_pass_is_visible(aos_s, los_s, now_utc_s);
+	pass->pending = now_utc_s >= los_s;
 	xSemaphoreGive(satellite_lock);
 	return true;
 }
