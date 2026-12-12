@@ -43,7 +43,7 @@ static const band_t bands[] = {
 
 // The factory calibration holds PA drive points for three power levels (hardware-dm1801pro.md 6.4): low, middle, high.
 // Two more under the low one are fractions of its drive (radio_dm1801pro.c)
-static const char *const power_names[] = { "L--", "L-", "L", "M", "H" };
+static const char *const power_names[] = { "250mW", "1W", "2.5W", "4W", "7W" };
 
 // docs/ux/information-architecture.md 7.6. The key bits are read off the radio (input_dm1801pro.c)
 static const keymap_entry_t keymap[] = {
@@ -95,7 +95,7 @@ static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 
 const board_t board = {
 	.name = "DM-1801 Pro",
-	.caps = CAP_KEYPAD | (CONFIG_DMR ? CAP_DMR | CAP_BEEP_NOT_ON_AIR : 0) | (CONFIG_BCAST_FM ? CAP_BCAST_FM : 0) |
+	.caps = CAP_KEYPAD | CAP_BEEP_NOT_IN_FM_TX | (CONFIG_DMR ? CAP_DMR | CAP_BEEP_NOT_ON_AIR : 0) | (CONFIG_BCAST_FM ? CAP_BCAST_FM : 0) |
 		(CONFIG_AM_RX ? CAP_AM_RX : 0),
 	.bands = bands,
 	.band_count = sizeof(bands) / sizeof(bands[0]),
@@ -105,7 +105,7 @@ const board_t board = {
 #endif
 	.power_count = sizeof(power_names) / sizeof(power_names[0]),
 	.power_names = power_names,
-	.power_default = 2,	// low
+	.power_default = 2,	// 2.5 W, the low row
 	.display = &dm1801pro_display,
 	.input = &dm1801pro_input,
 	.keymap = keymap,
