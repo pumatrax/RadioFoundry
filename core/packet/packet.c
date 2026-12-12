@@ -55,6 +55,7 @@ typedef struct {
 typedef struct {
 	packet_src_cfg_t cfg;
 	uint32_t next_ms;	// nothing of the source before (after a failed transmission)
+	bool retry_wait;
 #if CONFIG_PACKET_TNC
 	// The duty cycle: each transmission's start and keyed ms, and the time before which nothing more fits
 	uint32_t duty_at[DUTY_SLOTS];
@@ -413,13 +414,19 @@ static bool head_ready(uint32_t now_ms)
 	if (pk.qn == 0 || pk.taken != 0) {
 		return false;
 	}
-	const source_t *s = &pk.src[pk.q[0].src];
+	source_t *s = &pk.src[pk.q[0].src];
 #if CONFIG_PACKET_TNC
 	if (s->duty_waiting && (int32_t)(now_ms - s->duty_wait_ms) < 0) {
 		return false;
 	}
 #endif
-	return s->cfg.block == PACKET_OK && (int32_t)(now_ms - s->next_ms) >= 0;
+	if (s->retry_wait) {
+		if ((int32_t)(now_ms - s->next_ms) < 0) {
+			return false;
+		}
+		s->retry_wait = false;
+	}
+	return s->cfg.block == PACKET_OK;
 }
 
 bool packet_tx_pending(uint32_t now_ms)
@@ -547,6 +554,7 @@ void packet_tx_done(packet_tx_result_t r, uint32_t now_ms)
 		memmove(&pk.q[keep], &pk.q[pk.taken], (size_t)(pk.qn - pk.taken) * sizeof(qframe_t));
 		pk.qn = (uint8_t)(pk.qn - pk.taken + keep);
 		s->next_ms = now_ms + s->cfg.retry_ms;
+		s->retry_wait = true;
 	}
 	pk.taken = 0;
 	pk.job_ms = 0;
