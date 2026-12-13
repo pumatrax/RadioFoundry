@@ -1,65 +1,82 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
 
-# RadioFoundry / MD-UV380 Lab
+# 📻 RadioFoundry: MD-UV380 Field Lab
 
 <p align="center">
   <img src="site/static/img/radios/src/mduv380.svg" width="150" alt="MD-UV380 radio illustration">
 </p>
 
 <p align="center">
-  <a href="https://github.com/pumatrax/RadioFoundry/releases"><img src="https://img.shields.io/badge/BUILDS-EXPERIMENTAL-f59e0b?style=for-the-badge" alt="Experimental builds"></a>
-  <a href="https://github.com/pumatrax/RadioFoundry/releases/tag/mduv380-p25p2-rtc-kiss-test-2"><img src="https://img.shields.io/badge/RADIO-MD--UV380-2563eb?style=for-the-badge" alt="MD-UV380"></a>
-  <a href="https://github.com/RadioFoundry/RadioFoundry"><img src="https://img.shields.io/badge/UPSTREAM-RADIOFOUNDRY-334155?style=for-the-badge" alt="RadioFoundry upstream"></a>
+  <a href="https://github.com/pumatrax/RadioFoundry/releases/tag/mduv380-p25p2-rtc-kiss-test-2"><img src="https://img.shields.io/badge/RADIO-MD--UV380-2563eb?style=for-the-badge" alt="MD-UV380 current build"></a>
+  <img src="https://img.shields.io/badge/P25-PHASE_2-7c3aed?style=for-the-badge" alt="P25 Phase 2">
+  <img src="https://img.shields.io/badge/KISS-PACKET-0891b2?style=for-the-badge" alt="KISS Packet">
+  <img src="https://img.shields.io/badge/STATUS-EXPERIMENTAL-f59e0b?style=for-the-badge" alt="Experimental build">
 </p>
 
 <p align="center">
-  Independent MD-UV380 experiments built on the open-source RadioFoundry firmware.
+  <strong>One handheld. A whole lot to tune into.</strong>
   <br>
-  <strong>P25 trunking · KISS Packet · RTC time · satellite tools</strong>
+  P25 trunking · KISS Packet · RTC time · satellite passes
 </p>
-
-> **Unofficial community builds.** These experiments are not official RadioFoundry releases, and features vary by
-> firmware snapshot. Check the release notes for exactly what each image contains.
 
 <p align="center">
-  <img src="docs/ux/screens/160x128/home_dmr.png" width="260" alt="RadioFoundry digital radio home screen">
-  <img src="docs/ux/screens/160x128/satellite.png" width="260" alt="RadioFoundry satellite tracking screen">
+  <a href="https://github.com/pumatrax/RadioFoundry/releases/tag/mduv380-p25p2-rtc-kiss-test-2"><strong>🚀 GET THE CURRENT BUILD</strong></a>
+  &nbsp; · &nbsp;
+  <a href="https://github.com/RadioFoundry/RadioFoundry"><strong>🧭 MEET THE UPSTREAM PROJECT</strong></a>
 </p>
-<p align="center"><sub>RadioFoundry UI simulator screens, shown as a preview rather than photos of the radio.</sub></p>
 
-## What this build explores
+## 🎛️ What's on the bench?
 
-| Experiment | What it adds |
-|---|---|
-| **P25 trunking / Phase 2** | Trunked P25 following on the MD-UV380, with Phase 2 receive support in experimental builds. |
-| **P25 RX Group List filtering** | Hear group calls in the channel's RX Group List while keeping the channel Contact as the transmit target. “Follow every group” overrides the list. |
-| **KISS Packet / AX.25** | Packet TNC mode over KISS. An earlier MD-UV380 packet build was used with Windows Winlink Express. |
-| **RTC and UTC** | Keep UTC time across power-off with the radio battery attached; battery-removed retention is untested. |
-| **Satellite and position tools** | Satellite pass tracking, fixed altitude and UTC entry, plus experimental computer-assisted position and microphone helpers. |
+<table>
+  <tr>
+    <td><strong>📡 P25 CONTROL ROOM</strong><br>P25 trunking with Phase 2 receive support.</td>
+    <td><strong>🎯 RX GROUP RADAR</strong><br>Follow the groups on your RX list from one channel.</td>
+  </tr>
+  <tr>
+    <td><strong>📦 PACKET BAY</strong><br>KISS Packet / AX.25 TNC mode.</td>
+    <td><strong>🕒 SPACE & TIME</strong><br>RTC-backed UTC, fixed-position date/time and altitude, and satellite passes.</td>
+  </tr>
+</table>
 
-## Current combined build
+## ⭐ The star of the show: RX Group Lists
 
-The current MD-UV380 build brings the experiments together:
+Pick one P25 trunked channel and let the radio follow the talkgroups in its RX Group List. The channel Contact stays
+your transmit target; **Follow every group** still overrides the list.
 
-- P25 trunking with Phase 2 receive support.
-- **RX Group List filtering:** the radio follows listed group calls on one channel; the channel Contact remains the
-  transmit target. The user confirmed the listed talkgroups were received, and other talkgroups were not heard.
-- KISS Packet / AX.25 mode.
-- RTC-backed UTC, fixed-position date/time and altitude, and satellite pass tools.
+> **Field report:** on my MD-UV380, several listed talkgroups showed up on one channel—and unlisted groups stayed quiet.
 
-**[Get the current combined build](https://github.com/pumatrax/RadioFoundry/releases/tag/mduv380-p25p2-rtc-kiss-test-2)** ·
-**[Browse release notes](https://github.com/pumatrax/RadioFoundry/releases)** ·
-**[MD-UV380 setup notes](docs/testing/mduv380-bringup.md)** ·
-**[Satellite guide](docs/user/18-satellite.md)** ·
-**[RX Group List change submitted upstream](https://github.com/RadioFoundry/RadioFoundry/pull/1808)**
+<p align="center">
+  <img src="docs/ux/screens/160x128/home_dmr.png" width="240" alt="RadioFoundry digital radio home screen">
+  <img src="docs/ux/screens/160x128/satellite.png" width="240" alt="RadioFoundry satellite tracking screen">
+</p>
+<p align="center"><sub>RadioFoundry UI simulator screens—not photos of the radio.</sub></p>
 
-> This is an unofficial experimental build, not an upstream RadioFoundry release. The RX Group List behavior was
-> confirmed by the user on their MD-UV380; Winlink has not been verified on this combined build. The release archive
-> does **not** include the AMBE voice codec; follow its notes and use an installation method that preserves or supplies
-> the codec.
+## 🚀 Current combined build
 
-## About RadioFoundry
+Everything above is brought together in the current MD-UV380 build:
+
+<p align="center">
+  <a href="https://github.com/pumatrax/RadioFoundry/releases/tag/mduv380-p25p2-rtc-kiss-test-2"><strong>📥 DOWNLOAD THE FIRMWARE & NOTES</strong></a>
+</p>
+
+**Also:** [MD-UV380 setup notes](docs/testing/mduv380-bringup.md) ·
+[Satellite guide](docs/user/18-satellite.md) ·
+[RX Group List change submitted upstream](https://github.com/RadioFoundry/RadioFoundry/pull/1808)
+
+> **⚠️ Tinkerer's build:** unofficial and experimental—not an upstream RadioFoundry release. KISS Packet is included,
+> but Winlink has not been verified on this combined build. The archive does **not** include the AMBE voice codec;
+> read its notes and use an installation method that preserves or supplies the codec.
+
+<details>
+  <summary>🧪 A little more about the experiments</summary>
+
+- RTC timekeeping was checked with the radio battery attached; retention with the battery removed is untested.
+- KISS Packet is included; Winlink has not been verified on this combined build.
+- Satellite prediction and computer-assisted position/microphone tools are experimental. See each release's notes for its test status.
+</details>
+
+## 🧭 About RadioFoundry
 
 The upstream project is free, MIT-licensed multi-mode firmware for affordable digital radios. Its official website,
 web installer, Codeplug Editor, user manual and supported-radio matrix are at [radiofoundry.org](https://radiofoundry.org).
