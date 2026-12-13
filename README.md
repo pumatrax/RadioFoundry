@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/pumatrax/RadioFoundry/releases/tag/mduv380-p25p2-rtc-kiss-test-2"><img src="https://img.shields.io/badge/RADIO-MD--UV380-2563eb?style=for-the-badge" alt="MD-UV380 current build"></a>
+  <a href="https://github.com/pumatrax/RadioFoundry/releases/tag/mduv380-p25p2-rx-groups-kiss-rtc"><img src="https://img.shields.io/badge/RADIO-MD--UV380-2563eb?style=for-the-badge" alt="MD-UV380 current build"></a>
   <img src="https://img.shields.io/badge/P25-PHASE_2-7c3aed?style=for-the-badge" alt="P25 Phase 2">
   <img src="https://img.shields.io/badge/KISS-PACKET-0891b2?style=for-the-badge" alt="KISS Packet">
   <img src="https://img.shields.io/badge/STATUS-EXPERIMENTAL-f59e0b?style=for-the-badge" alt="Experimental build">
@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/pumatrax/RadioFoundry/releases/tag/mduv380-p25p2-rtc-kiss-test-2"><strong>🚀 GET THE CURRENT RX-GROUP BUILD</strong></a>
+  <a href="https://github.com/pumatrax/RadioFoundry/releases/tag/mduv380-p25p2-rx-groups-kiss-rtc"><strong>🚀 GET THE CURRENT RX-GROUP BUILD</strong></a>
   &nbsp; · &nbsp;
   <a href="https://github.com/RadioFoundry/RadioFoundry"><strong>🧭 MEET THE UPSTREAM PROJECT</strong></a>
 </p>
@@ -57,7 +57,7 @@ your transmit target; **Follow every group** still overrides the list.
 The current release is **MD-UV380 — P25 Phase 2 + RX Group List, KISS Packet & RTC**.
 
 <p align="center">
-  <a href="https://github.com/pumatrax/RadioFoundry/releases/tag/mduv380-p25p2-rtc-kiss-test-2"><strong>📥 DOWNLOAD THIS RELEASE & NOTES</strong></a>
+  <a href="https://github.com/pumatrax/RadioFoundry/releases/tag/mduv380-p25p2-rx-groups-kiss-rtc"><strong>📥 DOWNLOAD THIS RELEASE & NOTES</strong></a>
 </p>
 
 **Also:** [MD-UV380 setup notes](docs/testing/mduv380-bringup.md) ·
