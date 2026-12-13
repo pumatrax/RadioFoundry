@@ -1,43 +1,72 @@
-# RadioFoundry
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The RadioFoundry Authors -->
 
-**English** · [简体中文](README.zh.md)
+# RadioFoundry / MD-UV380 Lab
 
-**Free, MIT-licensed multi-mode firmware for affordable digital radios: DMR, P25, NXDN and FM.** One shared core runs the digital voice stacks, the UI, the codeplug and
-the host tools; each radio adds a thin board layer. It brings the features low-cost stock firmware leaves
-out, with a UI designed from first principles. Anyone can use it for anything, commercial products included.
-
-### 🌐 [radiofoundry.org](https://radiofoundry.org)
-
-**The website is the recommended way to install RadioFoundry and to edit your radio's codeplug.** In a Chromium browser
-(Chrome, Edge), plug in the radio and use the [web installer](https://radiofoundry.org/flash/index.html) to back up,
-install, update and restore, and the [Codeplug Editor](https://radiofoundry.org/codeplug/index.html) for channels, zones,
-contacts and the DMR ID database. Nothing to install, and your files never leave your computer. The command line tools
-and the [manual steps](docs/user/02-installing.md) are for scripting and for browsers that can't talk to a radio.
-
-**[Install](docs/user/02-installing.md)** · **[User manual](docs/user/README.md)** · **[Radios](#radios-and-status)** ·
-**[Features](#features)** · **[Developer docs](docs/dev/README.md)**
-
-<p>
-<img src="docs/ux/screens/240x320i10x5/boot.png" width="200" alt="Boot screen">
-<img src="docs/ux/screens/240x320i10x5/home_dual_two_rx.png" width="200" alt="Dual watch with both channels receiving">
-<img src="docs/ux/screens/240x320i10x5/tools.png" width="200" alt="Tools: scan, position, hotspot, USB network, repeater, roaming, APRS">
-<img src="docs/ux/screens/240x320i10x5/zone_offer.png" width="200" alt="A zone shared by another radio, offered for import">
-</p>
-<p>
-<img src="docs/ux/screens/160x120i5/rx_group.png" width="200" alt="A group call with the caller's name and location">
-<img src="docs/ux/screens/160x120i5/message_view.png" width="200" alt="A text message with quick replies">
-<img src="docs/ux/screens/160x120i5/zone_offer_preview.png" width="200" alt="Previewing a shared zone's channels">
-<img src="docs/ux/screens/160x120i5/emergency.png" width="200" alt="An emergency call">
-</p>
-<p>
-<img src="docs/ux/screens/128x64/home_fm.png" width="200" alt="Home screen on an FM channel">
-<img src="docs/ux/screens/128x64/tx.png" width="200" alt="Transmitting">
-<img src="docs/ux/screens/128x64/contacts.png" width="200" alt="Contacts">
-<img src="docs/ux/screens/128x64/zones.png" width="200" alt="Zones">
+<p align="center">
+  <img src="site/static/img/radios/src/mduv380.svg" width="150" alt="MD-UV380 radio illustration">
 </p>
 
-<sub>Top to bottom: DM-32UV (240x320 color), DM-1701 (160x120 color) and DM-1801 Pro (128x64 mono) screens, rendered
-by the UI simulator (`make -C tests/host ui-gallery`).</sub>
+<p align="center">
+  <a href="https://github.com/pumatrax/RadioFoundry/releases"><img src="https://img.shields.io/badge/BUILDS-EXPERIMENTAL-f59e0b?style=for-the-badge" alt="Experimental builds"></a>
+  <a href="https://github.com/pumatrax/RadioFoundry/releases/tag/mduv380-p25p2-rtc-kiss-test-2"><img src="https://img.shields.io/badge/RADIO-MD--UV380-2563eb?style=for-the-badge" alt="MD-UV380"></a>
+  <a href="https://github.com/RadioFoundry/RadioFoundry"><img src="https://img.shields.io/badge/UPSTREAM-RADIOFOUNDRY-334155?style=for-the-badge" alt="RadioFoundry upstream"></a>
+</p>
+
+<p align="center">
+  Independent MD-UV380 experiments built on the open-source RadioFoundry firmware.
+  <br>
+  <strong>P25 trunking · KISS Packet · RTC time · satellite tools</strong>
+</p>
+
+> **Unofficial community builds.** These experiments are not official RadioFoundry releases, and features vary by
+> firmware snapshot. Check the release notes for exactly what each image contains.
+
+<p align="center">
+  <img src="docs/ux/screens/160x128/home_dmr.png" width="260" alt="RadioFoundry digital radio home screen">
+  <img src="docs/ux/screens/160x128/satellite.png" width="260" alt="RadioFoundry satellite tracking screen">
+</p>
+<p align="center"><sub>RadioFoundry UI simulator screens, shown as a preview rather than photos of the radio.</sub></p>
+
+## What this build explores
+
+| Experiment | What it adds |
+|---|---|
+| **P25 trunking / Phase 2** | Trunked P25 following on the MD-UV380, with Phase 2 receive support in experimental builds. |
+| **P25 RX Group List filtering** | Hear group calls in the channel's RX Group List while keeping the channel Contact as the transmit target. “Follow every group” overrides the list. |
+| **KISS Packet / AX.25** | Packet TNC mode over KISS. An earlier MD-UV380 packet build was used with Windows Winlink Express. |
+| **RTC and UTC** | Keep UTC time across power-off with the radio battery attached; battery-removed retention is untested. |
+| **Satellite and position tools** | Satellite pass tracking, fixed altitude and UTC entry, plus experimental computer-assisted position and microphone helpers. |
+
+## Current combined build
+
+The current MD-UV380 build brings the experiments together:
+
+- P25 trunking with Phase 2 receive support.
+- **RX Group List filtering:** the radio follows listed group calls on one channel; the channel Contact remains the
+  transmit target. The user confirmed the listed talkgroups were received, and other talkgroups were not heard.
+- KISS Packet / AX.25 mode.
+- RTC-backed UTC, fixed-position date/time and altitude, and satellite pass tools.
+
+**[Get the current combined build](https://github.com/pumatrax/RadioFoundry/releases/tag/mduv380-p25p2-rtc-kiss-test-2)** ·
+**[Browse release notes](https://github.com/pumatrax/RadioFoundry/releases)** ·
+**[MD-UV380 setup notes](docs/testing/mduv380-bringup.md)** ·
+**[Satellite guide](docs/user/18-satellite.md)** ·
+**[RX Group List change submitted upstream](https://github.com/RadioFoundry/RadioFoundry/pull/1808)**
+
+> This is an unofficial experimental build, not an upstream RadioFoundry release. The RX Group List behavior was
+> confirmed by the user on their MD-UV380; Winlink has not been verified on this combined build. The release archive
+> does **not** include the AMBE voice codec; follow its notes and use an installation method that preserves or supplies
+> the codec.
+
+## About RadioFoundry
+
+The upstream project is free, MIT-licensed multi-mode firmware for affordable digital radios. Its official website,
+web installer, Codeplug Editor, user manual and supported-radio matrix are at [radiofoundry.org](https://radiofoundry.org).
+
+**[Official install guide](docs/user/02-installing.md)** · **[User manual](docs/user/README.md)** ·
+**[Radio support](#radios-and-status)** · **[Feature overview](#features)** ·
+**[Developer documentation](docs/dev/README.md)**
 
 ## Radios and status
 
