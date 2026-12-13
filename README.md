@@ -1,43 +1,89 @@
-# RadioFoundry
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The RadioFoundry Authors -->
 
-**English** · [简体中文](README.zh.md)
+# 📻 RadioFoundry: MD-UV380 Field Lab
 
-**Free, MIT-licensed multi-mode firmware for affordable digital radios: DMR, P25, NXDN and FM.** One shared core runs the digital voice stacks, the UI, the codeplug and
-the host tools; each radio adds a thin board layer. It brings the features low-cost stock firmware leaves
-out, with a UI designed from first principles. Anyone can use it for anything, commercial products included.
-
-### 🌐 [radiofoundry.org](https://radiofoundry.org)
-
-**The website is the recommended way to install RadioFoundry and to edit your radio's codeplug.** In a Chromium browser
-(Chrome, Edge), plug in the radio and use the [web installer](https://radiofoundry.org/flash/index.html) to back up,
-install, update and restore, and the [Codeplug Editor](https://radiofoundry.org/codeplug/index.html) for channels, zones,
-contacts and the DMR ID database. Nothing to install, and your files never leave your computer. The command line tools
-and the [manual steps](docs/user/02-installing.md) are for scripting and for browsers that can't talk to a radio.
-
-**[Install](docs/user/02-installing.md)** · **[User manual](docs/user/README.md)** · **[Radios](#radios-and-status)** ·
-**[Features](#features)** · **[Developer docs](docs/dev/README.md)**
-
-<p>
-<img src="docs/ux/screens/240x320i10x5/boot.png" width="200" alt="Boot screen">
-<img src="docs/ux/screens/240x320i10x5/home_dual_two_rx.png" width="200" alt="Dual watch with both channels receiving">
-<img src="docs/ux/screens/240x320i10x5/tools.png" width="200" alt="Tools: scan, position, hotspot, USB network, repeater, roaming, APRS">
-<img src="docs/ux/screens/240x320i10x5/zone_offer.png" width="200" alt="A zone shared by another radio, offered for import">
-</p>
-<p>
-<img src="docs/ux/screens/160x120i5/rx_group.png" width="200" alt="A group call with the caller's name and location">
-<img src="docs/ux/screens/160x120i5/message_view.png" width="200" alt="A text message with quick replies">
-<img src="docs/ux/screens/160x120i5/zone_offer_preview.png" width="200" alt="Previewing a shared zone's channels">
-<img src="docs/ux/screens/160x120i5/emergency.png" width="200" alt="An emergency call">
-</p>
-<p>
-<img src="docs/ux/screens/128x64/home_fm.png" width="200" alt="Home screen on an FM channel">
-<img src="docs/ux/screens/128x64/tx.png" width="200" alt="Transmitting">
-<img src="docs/ux/screens/128x64/contacts.png" width="200" alt="Contacts">
-<img src="docs/ux/screens/128x64/zones.png" width="200" alt="Zones">
+<p align="center">
+  <img src="site/static/img/radios/src/mduv380.svg" width="150" alt="MD-UV380 radio illustration">
 </p>
 
-<sub>Top to bottom: DM-32UV (240x320 color), DM-1701 (160x120 color) and DM-1801 Pro (128x64 mono) screens, rendered
-by the UI simulator (`make -C tests/host ui-gallery`).</sub>
+<p align="center">
+  <a href="https://github.com/pumatrax/RadioFoundry/releases/tag/mduv380-p25p2-rtc-kiss-test-2"><img src="https://img.shields.io/badge/RADIO-MD--UV380-2563eb?style=for-the-badge" alt="MD-UV380 current build"></a>
+  <img src="https://img.shields.io/badge/P25-PHASE_2-7c3aed?style=for-the-badge" alt="P25 Phase 2">
+  <img src="https://img.shields.io/badge/KISS-PACKET-0891b2?style=for-the-badge" alt="KISS Packet">
+  <img src="https://img.shields.io/badge/STATUS-EXPERIMENTAL-f59e0b?style=for-the-badge" alt="Experimental build">
+</p>
+
+<p align="center">
+  <strong>One handheld. A whole lot to tune into.</strong>
+  <br>
+  P25 trunking · KISS Packet · RTC time · satellite passes
+</p>
+
+<p align="center">
+  <a href="https://github.com/pumatrax/RadioFoundry/releases/tag/mduv380-p25p2-rtc-kiss-test-2"><strong>🚀 GET THE CURRENT BUILD</strong></a>
+  &nbsp; · &nbsp;
+  <a href="https://github.com/RadioFoundry/RadioFoundry"><strong>🧭 MEET THE UPSTREAM PROJECT</strong></a>
+</p>
+
+## 🎛️ What's on the bench?
+
+<table>
+  <tr>
+    <td><strong>📡 P25 CONTROL ROOM</strong><br>P25 trunking with Phase 2 receive support.</td>
+    <td><strong>🎯 RX GROUP RADAR</strong><br>Follow the groups on your RX list from one channel.</td>
+  </tr>
+  <tr>
+    <td><strong>📦 PACKET BAY</strong><br>KISS Packet / AX.25 TNC mode.</td>
+    <td><strong>🕒 SPACE & TIME</strong><br>RTC-backed UTC, fixed-position date/time and altitude, and satellite passes.</td>
+  </tr>
+</table>
+
+## ⭐ The star of the show: RX Group Lists
+
+Pick one P25 trunked channel and let the radio follow the talkgroups in its RX Group List. The channel Contact stays
+your transmit target; **Follow every group** still overrides the list.
+
+> **Field report:** on my MD-UV380, several listed talkgroups showed up on one channel—and unlisted groups stayed quiet.
+
+<p align="center">
+  <img src="docs/ux/screens/160x128/home_dmr.png" width="240" alt="RadioFoundry digital radio home screen">
+  <img src="docs/ux/screens/160x128/satellite.png" width="240" alt="RadioFoundry satellite tracking screen">
+</p>
+<p align="center"><sub>RadioFoundry UI simulator screens—not photos of the radio.</sub></p>
+
+## 🚀 Current combined build
+
+Everything above is brought together in the current MD-UV380 build:
+
+<p align="center">
+  <a href="https://github.com/pumatrax/RadioFoundry/releases/tag/mduv380-p25p2-rtc-kiss-test-2"><strong>📥 DOWNLOAD THE FIRMWARE & NOTES</strong></a>
+</p>
+
+**Also:** [MD-UV380 setup notes](docs/testing/mduv380-bringup.md) ·
+[Satellite guide](docs/user/18-satellite.md) ·
+[RX Group List change submitted upstream](https://github.com/RadioFoundry/RadioFoundry/pull/1808)
+
+> **⚠️ Tinkerer's build:** unofficial and experimental—not an upstream RadioFoundry release. KISS Packet is included,
+> but Winlink has not been verified on this combined build. The archive does **not** include the AMBE voice codec;
+> read its notes and use an installation method that preserves or supplies the codec.
+
+<details>
+  <summary>🧪 A little more about the experiments</summary>
+
+- RTC timekeeping was checked with the radio battery attached; retention with the battery removed is untested.
+- KISS Packet is included; Winlink has not been verified on this combined build.
+- Satellite prediction and computer-assisted position/microphone tools are experimental. See each release's notes for its test status.
+</details>
+
+## 🧭 About RadioFoundry
+
+The upstream project is free, MIT-licensed multi-mode firmware for affordable digital radios. Its official website,
+web installer, Codeplug Editor, user manual and supported-radio matrix are at [radiofoundry.org](https://radiofoundry.org).
+
+**[Official install guide](docs/user/02-installing.md)** · **[User manual](docs/user/README.md)** ·
+**[Radio support](#radios-and-status)** · **[Feature overview](#features)** ·
+**[Developer documentation](docs/dev/README.md)**
 
 ## Radios and status
 
