@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/pumatrax/RadioFoundry/releases/tag/mduv380-p25p2-rtc-kiss-test-2"><strong>🚀 GET THE CURRENT BUILD</strong></a>
+  <a href="https://github.com/pumatrax/RadioFoundry/releases/tag/mduv380-p25p2-rtc-kiss-test-2"><strong>🚀 GET THE CURRENT RX-GROUP BUILD</strong></a>
   &nbsp; · &nbsp;
   <a href="https://github.com/RadioFoundry/RadioFoundry"><strong>🧭 MEET THE UPSTREAM PROJECT</strong></a>
 </p>
@@ -54,10 +54,10 @@ your transmit target; **Follow every group** still overrides the list.
 
 ## 🚀 Current combined build
 
-Everything above is brought together in the current MD-UV380 build:
+The current release is **MD-UV380 — P25 Phase 2 + RX Group List, KISS Packet & RTC**.
 
 <p align="center">
-  <a href="https://github.com/pumatrax/RadioFoundry/releases/tag/mduv380-p25p2-rtc-kiss-test-2"><strong>📥 DOWNLOAD THE FIRMWARE & NOTES</strong></a>
+  <a href="https://github.com/pumatrax/RadioFoundry/releases/tag/mduv380-p25p2-rtc-kiss-test-2"><strong>📥 DOWNLOAD THIS RELEASE & NOTES</strong></a>
 </p>
 
 **Also:** [MD-UV380 setup notes](docs/testing/mduv380-bringup.md) ·
