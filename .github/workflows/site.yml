@@ -6,7 +6,7 @@
 # firmware images, so it asks Pages to build main again through the project's deploy hook. Run by hand, it does the
 # same.
 #
-# Needs the site environment's CLOUDFLARE_DEPLOY_HOOK secret.
+# Uses the site environment's CLOUDFLARE_DEPLOY_HOOK secret when configured.
 name: Web site
 
 on:
@@ -26,4 +26,10 @@ jobs:
       - name: Ask Pages to build main
         env:
           HOOK: ${{ secrets.CLOUDFLARE_DEPLOY_HOOK }}
-        run: curl -fsS -X POST "$HOOK" > /dev/null && echo "Pages build of main requested"
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "::warning::CLOUDFLARE_DEPLOY_HOOK is not configured; Pages rebuild skipped"
+            exit 0
+          fi
+          curl -fsS -X POST "$HOOK" > /dev/null
+          echo "Pages build of main requested"

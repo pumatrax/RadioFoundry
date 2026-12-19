@@ -6,8 +6,12 @@ footer's firmware line. Needs site/requirements.txt (tools/ci.sh runs it with th
     python3 site/tests/release_test.py
 """
 import os
+from pathlib import Path
+import re
+import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -38,6 +42,42 @@ class Release(unittest.TestCase):
 			site.release = "v26.11"
 			self.assertEqual(site.firmware_line("en"), '<a href="https://github.com/o/r/releases/tag/v26.11">Firmware v26.11</a>'
 					 ' · <a href="https://github.com/o/r/releases">Changelog</a>')
+
+
+class ReleaseRebuild(unittest.TestCase):
+	def run_hook(self, hook, curl_status=0):
+		workflow = Path(__file__).resolve().parents[2] / ".github/workflows/site.yml"
+		match = re.search(r"(?m)^        run: (?:\|\n((?:          .*\n|\n)*)|([^\n]+))",
+				  workflow.read_text())
+		self.assertIsNotNone(match)
+		with tempfile.TemporaryDirectory() as tmp:
+			curl = Path(tmp) / "curl"
+			curl.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$CURL_ARGS"\nexit "$CURL_STATUS"\n')
+			curl.chmod(0o755)
+			args = Path(tmp) / "args"
+			env = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"], HOOK=hook,
+				   CURL_ARGS=str(args), CURL_STATUS=str(curl_status))
+			result = subprocess.run(["bash", "-e", "-c", textwrap.dedent(match.group(1) or match.group(2))],
+						env=env, text=True, capture_output=True)
+			return result, args.read_text().splitlines() if args.exists() else None
+
+	def test_missing_hook_warns_without_request(self):
+		result, args = self.run_hook("")
+		self.assertEqual(result.returncode, 0)
+		self.assertIn("::warning::", result.stdout)
+		self.assertIsNone(args)
+
+	def test_configured_hook_requests_rebuild(self):
+		result, args = self.run_hook("https://example.invalid/deploy")
+		self.assertEqual(result.returncode, 0)
+		self.assertEqual(args, ["-fsS", "-X", "POST", "https://example.invalid/deploy"])
+		self.assertIn("Pages build of main requested", result.stdout)
+
+	def test_failed_request_fails_job(self):
+		result, args = self.run_hook("https://example.invalid/deploy", curl_status=22)
+		self.assertNotEqual(result.returncode, 0)
+		self.assertIsNotNone(args)
+		self.assertNotIn("Pages build of main requested", result.stdout)
 
 
 if __name__ == "__main__":

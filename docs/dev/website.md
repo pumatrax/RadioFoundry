@@ -30,7 +30,7 @@ Cloudflare Pages builds and deploys it (see [Hosting](#hosting)):
 |---|---|
 | Push to `main` | Builds the site with `site/cloudflare-build.sh` and deploys it to radiofoundry.org |
 | Push to another branch of this repository | Builds a preview at its own `*.radiofoundry.pages.dev` address; a pull request shows the link. Pull requests from forks get no preview |
-| Release published | `.github/workflows/site.yml` calls the project's deploy hook, so `main` is built again with the new release's images for the flasher |
+| Release published | `.github/workflows/site.yml` calls the project's deploy hook, so `main` is built again with the new release's images for the flasher, if the hook is configured |
 | By hand | Actions > Web site > Run workflow (the same deploy hook), or Retry deployment in the Pages project |
 
 The pull request's unit tests job also builds the site (`--strict`) and runs the flasher's tests (`tools/ci.sh`'s
@@ -68,7 +68,7 @@ a new deployment in one step, so a deployment has no downtime.
 | Branches | Production branch `main`; every other branch of this repository builds a preview |
 | Variables | `PYTHON_VERSION` `3.12` (both environments). `RFOUNDRY_SENTRY_DSN` in production only, so previews send no error reports. `GITHUB_TOKEN` (encrypted, both environments): a fine-grained token with read-only access to public repositories. Without it the release lookup shares the builders' 60 requests an hour, and a build can fail with 403 "rate limit exceeded" after a minute of retries |
 | Custom domain | `radiofoundry.org` on the project (Custom domains). The `www` name redirects to it |
-| Release rebuild | The project's deploy hook, as `CLOUDFLARE_DEPLOY_HOOK` in the `site` environment (main and release tags only), which `site.yml` calls |
+| Release rebuild | Set the project's deploy hook as the `CLOUDFLARE_DEPLOY_HOOK` secret in the GitHub `site` environment, with access for `main` and release tags. If absent, `site.yml` warns and skips the rebuild; the site's firmware images will not update until another deployment. A failed hook request fails the job |
 | Analytics | Cloudflare Web Analytics, turned on in the project's Metrics tab. Pages adds the beacon to each deployment; it sets no cookies |
 | 404 | Pages serves the build's `404.html` for a missing page |
 | Roll back | The project's Deployments list: Rollback on an earlier production deployment |
