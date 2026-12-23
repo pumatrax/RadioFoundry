@@ -22,7 +22,7 @@ CONFIG_HOTSPOT_SPLIT ?= n
 # split duplex, off by default (above), stay out as well, and so do the anti-aliased fonts, off by default too.
 # Satellite tracking (about 28 KB) doesn't fit beside APRS and the KISS TNC with every other switch on, so it is turned
 # off here, and RTC with it. The default image has all three
-MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL \
+MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_PT LANG_DEFAULT_PT LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL \
 	HOTSPOT_SPLIT FONT_AA RTC
 MAXIMAL_VARS := LTO=1 CONFIG_SATELLITE_TLE=n
 
