@@ -10,6 +10,7 @@
 
 #define SERVICE_TICK_MS 10u
 #define SERVICE_TRACKING_PERIOD_MS 1000u
+#define SERVICE_SCAN_VALIDATE_MS 60000u
 
 static void (*service_lock)(bool locked);
 
@@ -131,6 +132,7 @@ static bool satellite_refresh_store_if_changed(satellite_service_t *service, boo
 	service->scan_total = 0u;
 	service->scan_result_count = 0u;
 	service->scan_search_started = false;
+	service->scan_refreshing = false;
 	memset(service->scan_results, 0, sizeof(service->scan_results));
 	unlock();
 	*inventory_ok = satellite_refresh_inventory(service, generation);
@@ -162,6 +164,8 @@ void satellite_service_tracking_request(satellite_service_t *service, bool enabl
 	(void)satellite_refresh_store_if_changed(service, &inventory_ok);
 	lock();
 	service->scan_search_started = false;
+	service->scan_watching = false;
+	service->scan_refreshing = false;
 	if (service->scan_status == SATELLITE_SERVICE_SCAN_RUNNING)
 		service->scan_status = SATELLITE_SERVICE_SCAN_IDLE;
 	if (!enabled || !inventory_ok) {
@@ -195,11 +199,34 @@ void satellite_service_tracking_request(satellite_service_t *service, bool enabl
 	unlock();
 }
 
-static void satellite_scan_finish(satellite_service_t *service, uint32_t now_ms)
+static void satellite_scan_finish(satellite_service_t *service)
 {
 	service->scan_status = SATELLITE_SERVICE_SCAN_COMPLETE;
-	service->scan_completed_ms = now_ms;
 	service->scan_cache_valid = true;
+}
+
+static bool satellite_scan_inputs_current(const satellite_service_t *service, uint32_t now_ms)
+{
+	if (satellite_store_generation() != service->store_generation)
+		return false;
+	if (service->scan_total == 0u)
+		return true;
+#if CONFIG_POSITION
+	position_fix_t fix;
+	uint32_t date_ddmmyy, utc_hms;
+	int64_t utc_s;
+	if (position_fix_for_satellite(&fix, now_ms) == POSITION_SRC_NONE || fix.alt_m == POSITION_ALT_NONE ||
+	    !position_utc_fields(&date_ddmmyy, &utc_hms, now_ms) ||
+	    !satellite_utc_from_fields(date_ddmmyy, utc_hms, &utc_s))
+		return false;
+	int64_t expected = service->scan_start_utc_s + (uint32_t)(now_ms - service->scan_start_ms) / 1000u;
+	return !satellite_observer_moved(service->scan_latitude_e7, service->scan_longitude_e7,
+					 service->scan_altitude_m, &fix) &&
+	       utc_s - expected <= 5 && expected - utc_s <= 5;
+#else
+	(void)now_ms;
+	return false;
+#endif
 }
 
 bool satellite_service_scan_request(satellite_service_t *service, bool enabled, uint32_t now_ms,
@@ -221,20 +248,34 @@ bool satellite_service_scan_request(satellite_service_t *service, bool enabled, 
 		stopped_tracking = true;
 	}
 	if (!enabled) {
+		service->scan_watching = false;
+		service->scan_refreshing = false;
 		service->scan_search_started = false;
 		if (service->scan_status == SATELLITE_SERVICE_SCAN_RUNNING)
 			service->scan_status = SATELLITE_SERVICE_SCAN_IDLE;
 		unlock();
 		return stopped_tracking;
 	}
+	service->scan_watching = true;
 	if (!inventory_ok) {
+		service->next_scan_validation_ms = now_ms + SERVICE_SCAN_VALIDATE_MS;
 		unlock();
 		return stopped_tracking;
 	}
-	if (satellite_pass_cache_fresh(service->scan_cache_valid, now_ms, service->scan_completed_ms) ||
-	    service->scan_status == SATELLITE_SERVICE_SCAN_RUNNING) {
+	if (service->scan_status == SATELLITE_SERVICE_SCAN_RUNNING) {
 		unlock();
 		return stopped_tracking;
+	}
+	if (service->scan_cache_valid && service->scan_status == SATELLITE_SERVICE_SCAN_COMPLETE) {
+		unlock();
+		bool current = satellite_scan_inputs_current(service, now_ms);
+		lock();
+		if (current) {
+			service->next_scan_validation_ms = now_ms + SERVICE_SCAN_VALIDATE_MS;
+			unlock();
+			return stopped_tracking;
+		}
+		service->scan_cache_valid = false;
 	}
 	stopped_tracking = stopped_tracking || service->tracking_requested;
 	if (stopped_tracking && update != NULL)
@@ -243,8 +284,10 @@ bool satellite_service_scan_request(satellite_service_t *service, bool enabled, 
 		satellite_tracking_stop(&service->tracking);
 	service->tracking_requested = false;
 	service->scan_search_started = false;
+	service->scan_refreshing = false;
 
 	service->scan_start_ms = now_ms;
+	service->next_scan_validation_ms = now_ms + SERVICE_SCAN_VALIDATE_MS;
 	service->scan_completed = 0u;
 	service->scan_result_count = 0u;
 	service->scan_status = SATELLITE_SERVICE_SCAN_RUNNING;
@@ -257,7 +300,7 @@ bool satellite_service_scan_request(satellite_service_t *service, bool enabled, 
 		return stopped_tracking;
 	}
 	if (service->scan_total == 0u) {
-		satellite_scan_finish(service, now_ms);
+		satellite_scan_finish(service);
 		unlock();
 		return stopped_tracking;
 	}
@@ -304,13 +347,16 @@ static void satellite_scan_add_result(satellite_service_t *service, uint8_t inde
 	uint32_t maximum_elevation = (pass->maximum_elevation_tenths_deg + 5u) / 10u;
 	if (maximum_elevation > 90u)
 		maximum_elevation = 90u;
-	uint32_t packed = satellite_pass_summary_pack(index, eta_minutes, (uint8_t)maximum_elevation,
-						      pass->visible_now);
+	uint32_t packed = satellite_pass_summary_pack(index, eta_minutes, (uint8_t)maximum_elevation);
 	int64_t aos_offset_s = pass->aos_s - service->scan_start_utc_s;
-	if (aos_offset_s > 0)
-		packed = satellite_pass_summary_set_aos_remainder(packed, (uint8_t)(aos_offset_s % 60));
-	satellite_pass_summary_insert(service->scan_results, &service->scan_result_count,
-				      SATELLITE_SERVICE_SCAN_MAX_RECORDS, packed);
+	int64_t los_offset_s = pass->los_s - service->scan_start_utc_s;
+	service->scan_aos_offset_s[index] = aos_offset_s > 0 ? (uint32_t)aos_offset_s : 0u;
+	service->scan_los_offset_s[index] = los_offset_s > 0 ? (uint32_t)los_offset_s : 0u;
+	if (service->scan_refreshing)
+		service->scan_results[service->scan_refresh_rank] = packed;
+	else
+		satellite_pass_summary_insert(service->scan_results, &service->scan_result_count,
+					      SATELLITE_SERVICE_SCAN_MAX_RECORDS, packed);
 }
 
 static void satellite_scan_advance_record(satellite_service_t *service)
@@ -321,19 +367,62 @@ static void satellite_scan_advance_record(satellite_service_t *service)
 }
 #endif
 
+#if CONFIG_POSITION
+static void satellite_scan_validate(satellite_service_t *service, uint32_t now_ms)
+{
+	service->next_scan_validation_ms = now_ms + SERVICE_SCAN_VALIDATE_MS;
+	if (service->scan_status == SATELLITE_SERVICE_SCAN_UNAVAILABLE) {
+		(void)satellite_service_scan_request(service, true, now_ms, NULL);
+		return;
+	}
+	if (!satellite_scan_inputs_current(service, now_ms)) {
+		lock();
+		service->scan_cache_valid = false;
+		service->scan_refreshing = false;
+		service->scan_search_started = false;
+		unlock();
+		(void)satellite_service_scan_request(service, true, now_ms, NULL);
+	}
+}
+#endif
+
 __attribute__((noinline)) void satellite_service_scan_step(satellite_service_t *service, uint32_t now_ms)
 {
-	if (service == NULL || service->scan_status != SATELLITE_SERVICE_SCAN_RUNNING ||
-	    (int32_t)(now_ms - service->next_scan_ms) < 0)
+	if (service == NULL || (int32_t)(now_ms - service->next_scan_ms) < 0)
 		return;
+#if CONFIG_POSITION
+	if (service->scan_watching && !service->tracking_requested &&
+	    (service->scan_status == SATELLITE_SERVICE_SCAN_COMPLETE ||
+	     service->scan_status == SATELLITE_SERVICE_SCAN_UNAVAILABLE) &&
+	    (int32_t)(now_ms - service->next_scan_validation_ms) >= 0)
+		satellite_scan_validate(service, now_ms);
+#endif
+	if (service->scan_status == SATELLITE_SERVICE_SCAN_COMPLETE && service->scan_watching &&
+	    service->scan_cache_valid && !service->tracking_requested && !service->scan_refreshing) {
+		uint32_t elapsed_s = (uint32_t)(now_ms - service->scan_start_ms) / 1000u;
+		for (uint8_t rank = 0u; rank < service->scan_result_count; rank++) {
+			uint8_t index = satellite_pass_summary_index(service->scan_results[rank]);
+			if (elapsed_s >= service->scan_los_offset_s[index]) {
+				service->scan_refreshing = true;
+				service->scan_refresh_rank = rank;
+				service->scan_search_started = false;
+				break;
+			}
+		}
+	}
+	if (service->scan_status != SATELLITE_SERVICE_SCAN_RUNNING && !service->scan_refreshing)
+		return;
+	uint8_t record_index = service->scan_refreshing ?
+		satellite_pass_summary_index(service->scan_results[service->scan_refresh_rank]) : service->scan_completed;
 	bool have_record = true;
 #if CONFIG_POSITION
-	if (!service->scan_search_started && service->scan_completed < service->scan_total) {
-		have_record = satellite_store_get(service->scan_completed, &service->tracking.record_scratch);
+	if (!service->scan_search_started && record_index < service->scan_total) {
+		have_record = satellite_store_get(record_index, &service->tracking.record_scratch);
 		if (satellite_store_generation() != service->store_generation) {
 			lock();
 			service->scan_cache_valid = false;
 			service->scan_result_count = 0u;
+			service->scan_refreshing = false;
 			service->scan_status = SATELLITE_SERVICE_SCAN_UNAVAILABLE;
 			unlock();
 			return;
@@ -342,25 +431,44 @@ __attribute__((noinline)) void satellite_service_scan_step(satellite_service_t *
 #endif
 	lock();
 	if (!service->scan_search_started) {
-		if (service->scan_completed >= service->scan_total) {
-			satellite_scan_finish(service, now_ms);
+		if (!service->scan_refreshing && service->scan_completed >= service->scan_total) {
+			satellite_scan_finish(service);
 			unlock();
 			return;
 		}
 #if CONFIG_POSITION
 		if (!have_record ||
-		    !satellite_tracking_start_record(&service->tracking, service->scan_completed, 0u, 0u,
+		    !satellite_tracking_start_record(&service->tracking, record_index, 0u, 0u,
 						     &service->tracking.record_scratch)) {
+			if (service->scan_refreshing) {
+				service->scan_cache_valid = false;
+				service->scan_refreshing = false;
+				service->scan_status = SATELLITE_SERVICE_SCAN_UNAVAILABLE;
+				unlock();
+				return;
+			}
 			satellite_scan_advance_record(service);
 			service->next_scan_ms = now_ms + SERVICE_TICK_MS;
 			unlock();
 			return;
 		}
 		service->tracking.enabled = false;
+		int64_t search_utc_s = service->scan_start_utc_s;
+		// The interpolated LOS can precede the actual crossing by a sample; don't rediscover the ended pass.
+		if (service->scan_refreshing)
+			search_utc_s += (uint32_t)(now_ms - service->scan_start_ms) / 1000u +
+					SATELLITE_PASS_STEP_SECONDS;
 		if (!satellite_pass_search_begin(&service->tracking.pass_search, &service->tracking.orbit,
-						 service->scan_start_utc_s, SATELLITE_PASS_MAX_HORIZON_HOURS,
+						 search_utc_s, SATELLITE_PASS_MAX_HORIZON_HOURS,
 						 service->scan_latitude_e7, service->scan_longitude_e7,
 						 service->scan_altitude_m)) {
+			if (service->scan_refreshing) {
+				service->scan_cache_valid = false;
+				service->scan_refreshing = false;
+				service->scan_status = SATELLITE_SERVICE_SCAN_UNAVAILABLE;
+				unlock();
+				return;
+			}
 			satellite_scan_advance_record(service);
 			service->next_scan_ms = now_ms + SERVICE_TICK_MS;
 			unlock();
@@ -372,6 +480,7 @@ __attribute__((noinline)) void satellite_service_scan_step(satellite_service_t *
 		return;
 #else
 		(void)have_record;
+		(void)record_index;
 		service->scan_status = SATELLITE_SERVICE_SCAN_UNAVAILABLE;
 		unlock();
 		return;
@@ -386,9 +495,22 @@ __attribute__((noinline)) void satellite_service_scan_step(satellite_service_t *
 		unlock();
 		return;
 	}
-	if (pass_status == SATELLITE_PASS_COMPLETE && service->tracking.pass_search.pass_valid)
-		satellite_scan_add_result(service, service->scan_completed, &service->tracking.pass_search.pass);
-	satellite_scan_advance_record(service);
+	if (pass_status == SATELLITE_PASS_COMPLETE && service->tracking.pass_search.pass_valid) {
+		satellite_scan_add_result(service, record_index, &service->tracking.pass_search.pass);
+	} else if (service->scan_refreshing && pass_status == SATELLITE_PASS_COMPLETE) {
+		for (uint8_t i = service->scan_refresh_rank; i + 1u < service->scan_result_count; i++)
+			service->scan_results[i] = service->scan_results[i + 1u];
+		service->scan_result_count--;
+	} else if (service->scan_refreshing) {
+		service->scan_cache_valid = false;
+		service->scan_status = SATELLITE_SERVICE_SCAN_UNAVAILABLE;
+	}
+	if (service->scan_refreshing) {
+		service->scan_refreshing = false;
+		service->scan_search_started = false;
+	} else {
+		satellite_scan_advance_record(service);
+	}
 #endif
 	unlock();
 }
@@ -488,20 +610,16 @@ void satellite_service_scan_state(const satellite_service_t *service, uint8_t *s
 }
 
 bool satellite_service_scan_result(const satellite_service_t *service, uint8_t rank, uint32_t *packed,
-				   int64_t *aos_s)
+				   int64_t *aos_s, int64_t *los_s)
 {
-	if (service == NULL || packed == NULL || aos_s == NULL || rank >= service->scan_result_count)
+	if (service == NULL || packed == NULL || aos_s == NULL || los_s == NULL || rank >= service->scan_result_count)
 		return false;
 	*packed = service->scan_results[rank];
 	uint8_t index = satellite_pass_summary_index(*packed);
 	if (index >= service->scan_total)
 		return false;
-	uint16_t aos_minutes = satellite_pass_summary_aos_minutes(*packed);
-	uint8_t remainder_s = satellite_pass_summary_aos_remainder(*packed);
-	if (remainder_s != 0u && aos_minutes > 0u)
-		aos_minutes--;
-	int64_t offset_s = (int64_t)aos_minutes * 60 + remainder_s;
-	*aos_s = service->scan_start_utc_s + offset_s;
+	*aos_s = service->scan_start_utc_s + service->scan_aos_offset_s[index];
+	*los_s = service->scan_start_utc_s + service->scan_los_offset_s[index];
 	return true;
 }
 

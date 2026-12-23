@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 pumatrax
 // Settings > Location > Fixed position (docs/spec/position.md 4): the latitude and longitude the position service
 // reports when the radio has no GPS fix, or when the source is set to Fixed. For every protocol that sends our
 // position (DMR GPS Info, LRRP, APRS).
@@ -15,8 +16,15 @@
 #include "ui_svc.h"
 #include "fmt.h"
 #include "i18n.h"
+#if CONFIG_SATELLITE_TLE
+#include "position/utc.h"
+#endif
 
-enum { PP_LAT, PP_LON, PP_COUNT };
+enum { PP_LAT, PP_LON, PP_ALT,
+#if CONFIG_SATELLITE_TLE
+	PP_DATE, PP_TIME,
+#endif
+	PP_COUNT };
 #define POS_DEC		4u		// decimal places typed
 #define POS_DIGITS_MAX	7u
 
@@ -25,11 +33,18 @@ static uint8_t pos_n;			// digits typed (0 = showing the stored value)
 static char pos_digits[POS_DIGITS_MAX + 1];
 static uint32_t pos_stored;		// the stored value, 1e-4 degree
 static bool pos_neg;			// south / west
+#if CONFIG_SATELLITE_TLE
+static uint32_t pos_date, pos_time;
+static bool pos_date_set, pos_time_set;
+#endif
 
 static uint8_t pos_int_digits(uint16_t row) { return row == PP_LAT ? 2u : 3u; }
 static uint32_t pos_max(uint16_t row) { return row == PP_LAT ? 900000u : 1800000u; }	// 1e-4 degree
 
-static uint8_t pos_id(uint16_t row) { return row == PP_LAT ? UI_SET_POS_FIXED_LAT : UI_SET_POS_FIXED_LON; }
+static uint8_t pos_id(uint16_t row)
+{
+	return row == PP_LAT ? UI_SET_POS_FIXED_LAT : row == PP_LON ? UI_SET_POS_FIXED_LON : UI_SET_POS_FIXED_ALT;
+}
 
 // 1e-7 degree to the 1e-4 degree typed, without the sign
 static uint32_t pos_e4(int32_t e7) { return ((e7 < 0 ? 0u - (uint32_t)e7 : (uint32_t)e7) + 500u) / 1000u; }
@@ -72,12 +87,55 @@ static uint16_t pos_count(void) { return PP_COUNT; }
 
 static void pos_item(uint16_t i, ui_item_t *it)
 {
-	static const tr_id_t names[] = { TRN(POS_LABEL_LATITUDE, "Latitude"), TRN(POS_LABEL_LONGITUDE, "Longitude") };
+	static const tr_id_t names[] = { TRN(POS_LABEL_LATITUDE, "Latitude"), TRN(POS_LABEL_LONGITUDE, "Longitude"),
+					 TRN(GPS_LABEL_ALT, "Alt")
+#if CONFIG_SATELLITE_TLE
+					 , TRN(POS_LABEL_UTC_DATE, "UTC date"), TRN(POS_LABEL_UTC_TIME, "UTC time")
+#endif
+	};
 	str_copy(it->label, sizeof it->label, tr(names[i]));
 	it->num = (char)('1' + i);
 	sbuf_t b;
 	sb_init(&b, it->value, sizeof it->value);
 	bool edit = pos_editing && i == ui_frame()->focus;
+#if CONFIG_SATELLITE_TLE
+	if (i == PP_DATE || i == PP_TIME) {
+		if (!pos_editing && pos_date_set && pos_time_set)
+			(void)ui_svc_utc_get(&pos_date, &pos_time);
+		bool set = i == PP_DATE ? pos_date_set : pos_time_set;
+		uint32_t value = i == PP_DATE ? pos_date : pos_time;
+		if (!edit && !set) {
+			sb_str(&b, TR(VALUE_NOT_SET, "Not set"));
+		} else {
+			char digits[6];
+			for (int k = 5; k >= 0; k--, value /= 10u) digits[k] = (char)('0' + value % 10u);
+			for (uint8_t k = 0; k < 6u; k++) {
+				if (k == 2u || k == 4u) sb_chr(&b, i == PP_DATE ? '/' : ':');
+				sb_chr(&b, edit && pos_n ? (k < pos_n ? pos_digits[k] : '_') : digits[k]);
+			}
+		}
+		if (edit) it->flags |= UI_ITEM_EDIT;
+		return;
+	}
+#endif
+	if (i == PP_ALT) {
+		int32_t alt = ui_svc_setting_get(UI_SET_POS_FIXED_ALT);
+		if (edit) {
+			uint32_t v = pos_n ? 0u : pos_stored;
+			for (uint8_t k = 0; k < pos_n; k++) {
+				v = v * 10u + (uint32_t)(pos_digits[k] - '0');
+			}
+			if (pos_neg && v != 0) sb_chr(&b, '-');
+			sb_u32(&b, v, 1);
+			it->flags |= UI_ITEM_EDIT;
+		} else if (alt == INT16_MIN) {
+			sb_str(&b, TR(VALUE_NOT_SET, "Not set"));
+		} else {
+			sb_i32(&b, alt);
+			sb_str(&b, " m");
+		}
+		return;
+	}
 	if (edit) {
 		pos_text(&b, i, pos_n != 0 ? pos_typed(i) : pos_stored, pos_neg, true, pos_n != 0);
 		it->flags |= UI_ITEM_EDIT;
@@ -93,15 +151,62 @@ static void pos_item(uint16_t i, ui_item_t *it)
 
 static void pos_open(uint16_t row)
 {
+#if CONFIG_SATELLITE_TLE
+	if (row == PP_DATE || row == PP_TIME) {
+		if (pos_date_set && pos_time_set) (void)ui_svc_utc_get(&pos_date, &pos_time);
+		pos_editing = true;
+		pos_n = 0;
+		return;
+	}
+#endif
 	int32_t e7 = ui_svc_setting_get(pos_id(row));
 	pos_editing = true;
 	pos_n = 0;
-	pos_neg = e7 < 0;
-	pos_stored = pos_e4(e7);
+	pos_neg = e7 < 0 && (row != PP_ALT || e7 != INT16_MIN);
+	pos_stored = row == PP_ALT ? (e7 == INT16_MIN ? 0u : (uint32_t)(e7 < 0 ? -e7 : e7)) : pos_e4(e7);
 }
 
 static void pos_save(uint16_t row)
 {
+#if CONFIG_SATELLITE_TLE
+	if (row == PP_DATE || row == PP_TIME) {
+		if (pos_n == 0) {
+			pos_editing = false;
+			return;
+		}
+		uint32_t v = 0;
+		for (uint8_t k = 0; k < pos_n; k++) v = v * 10u + (uint32_t)(pos_digits[k] - '0');
+		int64_t seconds;
+		bool valid = pos_n == 6u && (row == PP_DATE ? utc_from_fields(v, 0, &seconds) :
+					       utc_from_fields(10100u, v, &seconds));
+		if (!valid) {
+			ui_toast(TR(POS_TOAST_BAD_UTC, "Invalid date or time"));
+			return;
+		}
+		if (row == PP_DATE) {
+			pos_date = v;
+			pos_date_set = true;
+		} else {
+			pos_time = v;
+			pos_time_set = true;
+		}
+		if (pos_date_set && pos_time_set && !ui_svc_utc_set(pos_date, pos_time)) {
+			ui_toast(TR(POS_TOAST_BAD_UTC, "Invalid date or time"));
+			return;
+		}
+		pos_editing = false;
+		return;
+	}
+#endif
+	if (row == PP_ALT) {
+		uint32_t v = pos_n ? 0u : pos_stored;
+		for (uint8_t k = 0; k < pos_n; k++) v = v * 10u + (uint32_t)(pos_digits[k] - '0');
+		if (pos_n != 0 || ui_svc_setting_get(UI_SET_POS_FIXED_ALT) != INT16_MIN) {
+			(void)ui_svc_setting_set(UI_SET_POS_FIXED_ALT, (int32_t)v * (pos_neg ? -1 : 1));
+		}
+		pos_editing = false;
+		return;
+	}
 	uint32_t v = pos_n != 0 ? pos_typed(row) : pos_stored;
 	int32_t e7 = (int32_t)(v * 1000u) * (pos_neg ? -1 : 1);
 	(void)ui_svc_setting_set(pos_id(row), e7);
@@ -129,11 +234,29 @@ static bool pos_key(const input_event_t *ev)
 	bool flip = ((ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN) && press) ||
 		    (ev->action == ACT_ENC_STEP && ev->gesture != GESTURE_UP);
 	if (flip) {
+#if CONFIG_SATELLITE_TLE
+		if (row == PP_DATE || row == PP_TIME) return true;
+#endif
 		pos_neg = !pos_neg;
 		ui_dirty();
 		return true;
 	}
 	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && press) {
+#if CONFIG_SATELLITE_TLE
+		if (row == PP_DATE || row == PP_TIME) {
+			if (pos_n < 6u) pos_digits[pos_n++] = (char)('0' + ev->action - ACT_DIGIT_0);
+			ui_dirty();
+			return true;
+		}
+#endif
+		if (row == PP_ALT) {
+			uint32_t v = 0;
+			for (uint8_t k = 0; k < pos_n; k++) v = v * 10u + (uint32_t)(pos_digits[k] - '0');
+			uint8_t digit = (uint8_t)(ev->action - ACT_DIGIT_0);
+			if (pos_n < 5u && v * 10u + digit <= INT16_MAX) pos_digits[pos_n++] = (char)('0' + digit);
+			ui_dirty();
+			return true;
+		}
 		uint8_t total = (uint8_t)(pos_int_digits(row) + POS_DEC);
 		char d = (char)('0' + (ev->action - ACT_DIGIT_0));
 		if (row == PP_LON && pos_n == 0 && d >= '2') {
@@ -161,7 +284,14 @@ static bool pos_key(const input_event_t *ev)
 	return false;	// OK: pos_select saves
 }
 
-static void pos_enter(void) { pos_editing = false; }
+static void pos_enter(void)
+{
+	pos_editing = false;
+#if CONFIG_SATELLITE_TLE
+	pos_date_set = ui_svc_utc_get(&pos_date, &pos_time);
+	pos_time_set = pos_date_set;
+#endif
+}
 
 const ui_scr_def_t ui_fixed_pos_screen = {
 	.name = "fixed-pos", .flags = SF_LIST | SF_NUMBERED | SF_FIELD,

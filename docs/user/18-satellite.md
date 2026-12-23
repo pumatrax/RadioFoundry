@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 pumatrax -->
 
 # Satellite Tracking
 
@@ -73,13 +74,34 @@ TLE available while entering it.
 
 ## Track a satellite
 
+For portable use without GPS, open **Settings > Location > Fixed position**. Enter latitude and longitude, then
+**Alt** in meters. Use Up or Down to change the altitude's sign. Enter **UTC date** as six digits `DDMMYY` and
+**UTC time** as six digits `HHMMSS`; press OK after each. Set **Position source** to Fixed or Auto. The position
+and altitude are saved. Where the hardware RTC is built, the clock is restored after restart if the calendar retained
+power; retention while switched off depends on the radio's wiring and may be unverified. Otherwise set or synchronize
+UTC again after restarting. A fresh GPS or computer time can replace the manually entered time.
+
+On Windows, `python tools/position_helper.py` can send PC UTC and either a fixed position or a GPS receiver's GGA
+sentences over the radio's USB network adapter. Enable KISS in Tools > APRS, switch USB to network mode, and select
+the radio adapter in the helper. For a GPS receiver, install pyserial (`python -m pip install pyserial`) and enter
+its COM port and baud rate. A valid GPS fix fills the latitude and longitude fields. The status shows whether data
+is arriving, a GGA sentence was rejected, or the receiver reports no fix. Select Computer or Auto as the position
+source. The helper sends to the adapter's DHCP
+server, not an arbitrary radio or talkgroup address. Its status reports sending, not confirmed receipt. The web
+control page and its audio can stay open. The helper's fixed coordinates are a computer fix, not saved fixed
+settings: enter them on the radio too if you need them after disconnecting.
+
 Open **OK**, **6** (Tools), then choose **Satellite**. The radio uses the selected position source for coordinates
-and altitude, and fresh GPS or computer NMEA for UTC, to predict passes for the installed TLEs. A saved fixed position
-can therefore provide the observer location while the GPS is acquiring its first fix, once the receiver provides
-current date and time. Computer fixes and UTC do not survive a restart: send fresh NMEA again, including altitude and
-date/time. The list is ordered by time to AOS and shows each pass's maximum elevation. When prediction finishes, the
+and altitude, and the running UTC clock, to predict passes for the installed TLEs. A saved fixed position can provide
+the observer location while GPS is acquiring its first fix. Computer fixes do not survive a restart.
+If the pass list was opened before position and time were available, leave it and open it again. The list is ordered
+by time to AOS and shows each pass's maximum elevation. When prediction finishes, the
 first pass is highlighted. Up and Down select a pass; **OK** opens its details and starts tracking. The selected
 satellite is remembered across power cycles.
+While the list remains open, countdowns update in whole minutes and change to **Now** at AOS. After LOS, the radio
+calculates that satellite's next pass and updates its time and maximum elevation in the same row. The row shows
+`--:--` until the calculation finishes; other rows and your selection stay in place. If there is no next pass within
+24 hours, that row disappears. The initial order stays the same while the list is open.
 The firmware image contains no TLEs. Load selected records into the radio's flash store from the site's Satellite TLE
 Update page or with `tools/satellite_tle.py sync`. With an empty store, Satellite shows **No TLEs: load from site**.
 The pass list shows the age of the oldest installed TLE when current UTC is available. Ages can differ even when

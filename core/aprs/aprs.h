@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 pumatrax
 // The APRS engine (docs/spec/aprs.md): who we are, where we are, when to beacon, what to send, and what was heard.
 // It runs in the radio task (aprs_tick from radio_sm_poll). On FM it is a source of the packet layer (core/packet):
 // its frames go into the layer's queue, the radio core keys the layer's job (CSMA on the APRS frequency, back to the

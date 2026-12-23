@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+BOARD_NOT_WRITTEN += RTC	# RTC board integration is not written
 # MD-9600 feature defaults (config/features.mk lists them all). State: docs/spec/hardware-md9600.md 19. Every
 # board revision is built; V1-V3 is the one checked on a radio. Transmit is refused until the board revision is
 # confirmed (detected on V4A / V5, else set once by a person or the installer) and the calibration gives the power

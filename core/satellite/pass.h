@@ -14,7 +14,6 @@
 #define SATELLITE_PASS_HISTORY_MAX_MINUTES 30u
 #define SATELLITE_PASS_MAX_SAMPLES_PER_STEP 32u
 #define SATELLITE_PASS_SCAN_SAMPLES_PER_STEP 1u
-#define SATELLITE_PASS_CACHE_MS 300000u
 
 typedef enum {
 	SATELLITE_PASS_PENDING,
@@ -54,17 +53,13 @@ typedef struct {
 	bool backfilling_history;
 } satellite_pass_search_t;
 
-uint32_t satellite_pass_summary_pack(uint8_t record_index, uint16_t aos_minutes,
-				    uint8_t maximum_elevation_deg, bool visible_now);
+uint32_t satellite_pass_summary_pack(uint8_t record_index, uint16_t aos_minutes, uint8_t maximum_elevation_deg);
 uint8_t satellite_pass_summary_index(uint32_t summary);
 uint16_t satellite_pass_summary_aos_minutes(uint32_t summary);
-uint32_t satellite_pass_summary_set_aos_remainder(uint32_t summary, uint8_t remainder_s);
-uint8_t satellite_pass_summary_aos_remainder(uint32_t summary);
 uint8_t satellite_pass_summary_maximum_elevation(uint32_t summary);
-bool satellite_pass_summary_visible_now(uint32_t summary);
 void satellite_pass_summary_insert(uint32_t *summaries, uint8_t *count, uint8_t capacity, uint32_t summary);
 uint16_t satellite_pass_eta_minutes(int64_t aos_s, int64_t now_s);
-bool satellite_pass_cache_fresh(bool cache_valid, uint32_t now_ms, uint32_t completed_ms);
+bool satellite_pass_is_visible(int64_t aos_s, int64_t los_s, int64_t now_s);
 
 bool satellite_pass_search_begin(satellite_pass_search_t *search, const satellite_orbit_t *orbit,
 				 int64_t start_s, uint32_t horizon_hours, int32_t latitude_e7,

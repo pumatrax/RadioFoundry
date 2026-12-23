@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 pumatrax
 #
 # The radio's strings in Français (fr; docs/dev/translating.md). Kept in step with the source by
 # tools/i18n.py --sync: translate the empty msgstr lines; an empty one shows the English.
@@ -842,7 +843,7 @@ msgctxt "VALUE_AUTO"
 msgid "Auto"
 msgstr "Auto"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c
+#: core/ui/ui_aprs.c core/ui/ui_gps.c core/ui/ui_menus.c
 msgctxt "POS_VALUE_COMPUTER"
 msgid "Computer"
 msgstr "Ordinateur"
@@ -1892,6 +1893,11 @@ msgctxt "GPS_STATE_NO_SIGNAL"
 msgid "No signal"
 msgstr "Aucun signal"
 
+#: core/ui/ui_gps.c core/ui/ui_menus.c
+msgctxt "GPS_EMPTY_NO_FIX"
+msgid "No fix yet"
+msgstr "Pas de fix"
+
 #: core/ui/ui_gps.c
 msgctxt "GPS_BODY_USED"
 msgid " used, "
@@ -1917,7 +1923,7 @@ msgctxt "GPS_LABEL_LON"
 msgid "Lon"
 msgstr "Lon"
 
-#: core/ui/ui_gps.c
+#: core/ui/ui_gps.c core/ui/ui_position.c
 msgctxt "GPS_LABEL_ALT"
 msgid "Alt"
 msgstr "Alt"
@@ -1943,11 +1949,6 @@ msgid " in the fix"
 msgstr " dans le fix"
 
 #: core/ui/ui_gps.c
-msgctxt "GPS_EMPTY_NO_FIX"
-msgid "No fix yet"
-msgstr "Pas de fix"
-
-#: core/ui/ui_gps.c
 msgctxt "GPS_WHY_NO_GPS_OR_OFF"
 msgid "No GPS, or it is off"
 msgstr "GPS inactif / off"
@@ -1956,6 +1957,11 @@ msgstr "GPS inactif / off"
 msgctxt "GPS_FIX_SETTINGS_LOCATION"
 msgid "Settings > Location"
 msgstr "Param. > Position"
+
+#: core/ui/ui_gps.c
+msgctxt "GPS_EMPTY_HOST_SATELLITES"
+msgid "No satellite data"
+msgstr "Pas de données GNSS"
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_HINT"
@@ -3253,6 +3259,11 @@ msgid "No GPS, or it is off (Settings > Location)"
 msgstr "GPS inactif (Param.)"
 
 #: core/ui/ui_menus.c
+msgctxt "POS_BODY_ALTITUDE"
+msgid "Altitude "
+msgstr "Altitude "
+
+#: core/ui/ui_menus.c
 msgctxt "POS_BODY_NO_FIX_GO_OUTSIDE"
 msgid "No fix yet. Go outside, away from buildings."
 msgstr "Pas de fix. Sortez."
@@ -3266,11 +3277,6 @@ msgstr "Fix, "
 msgctxt "POS_UNIT_SATELLITES"
 msgid " satellites"
 msgstr " satellites"
-
-#: core/ui/ui_menus.c
-msgctxt "POS_BODY_ALTITUDE"
-msgid "Altitude "
-msgstr "Altitude "
 
 #: core/ui/ui_menus.c
 msgctxt "HOTSPOT_BODY_HOW_TO_START"
@@ -5058,6 +5064,21 @@ msgid "Longitude"
 msgstr "Longitude"
 
 #: core/ui/ui_position.c
+msgctxt "POS_LABEL_UTC_DATE"
+msgid "UTC date"
+msgstr "Date UTC"
+
+#: core/ui/ui_position.c
+msgctxt "POS_LABEL_UTC_TIME"
+msgid "UTC time"
+msgstr "Heure UTC"
+
+#: core/ui/ui_position.c
+msgctxt "POS_TOAST_BAD_UTC"
+msgid "Invalid date or time"
+msgstr "Date ou heure invalide"
+
+#: core/ui/ui_position.c
 msgctxt "POS_TOAST_RANGE"
 msgid "Up to 90 N/S, 180 E/W"
 msgstr "Max 90 N/S, 180 E/O"
@@ -5331,6 +5352,11 @@ msgstr "INV"
 msgctxt "TOP_STATE_IDLE"
 msgid "IDLE"
 msgstr "IDLE"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_STATE_TX_PACKET"
+msgid "TX PACKET"
+msgstr "TX PAQUET"
 
 #: core/ui/ui_screens.c
 msgctxt "TOP_STATE_NO_TX"

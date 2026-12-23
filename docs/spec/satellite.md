@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 pumatrax -->
 
 # Satellite Tracking
 
@@ -15,7 +16,7 @@ Tracking needs three independent inputs:
 |---|---|
 | Orbital elements | A valid, paired two-line element set (TLE) and its epoch. Reject malformed or incomplete sets. The element epoch and current UTC determine whether the prediction is usable. |
 | Observer location | Latitude, longitude and altitude from the selected position source. A missing or stale position stops pass and Doppler updates; fixed position is usable when selected. |
-| Current time | Valid UTC. A local monotonic tick may schedule work but is not a substitute for UTC in orbit propagation. |
+| Current time | Valid UTC from the position service's running clock, set manually or synchronized from NMEA. The clock is volatile. |
 
 Satellite calculations are pure, bounded work: they take a TLE, observer state and UTC instant, then return a result.
 They do not read board registers, access settings storage, wait, or tune hardware. Position remains owned by
@@ -67,8 +68,12 @@ Once the pass path is predicted, retain that arc for the pass. While the satelli
 position marker; do not restart the path for observer-position drift. Resume prediction after the pass ends so the next
 upcoming arc can be shown.
 
-The completed pass list is cached for five minutes. Returning from a satellite details screen reuses the same results
-while that cache is fresh; an expired or absent cache starts a new scan.
+The completed pass list is cached and reused on return from a satellite details screen while its inputs remain valid.
+While the list remains open, each completed
+pass is replaced in place by that satellite's next pass, using bounded prediction steps. The other rows and selection
+stay in place during replacement; a satellite without another pass within 24 hours is removed. An ended pass shows `--:--` without an
+elevation until its replacement is ready. Position, UTC and inventory are checked once per minute: changed inputs
+restart the scan, and unavailable inputs make the list unavailable until they return.
 
 ## 3. Doppler compensation
 
@@ -122,7 +127,8 @@ Reacquiring valid inputs may resume tracking only while the same satellite and f
 Tools > Satellite first predicts passes for every locally installed TLE using one current GPS position and UTC
 snapshot. The list is ordered by AOS, shows time to AOS in hours and minutes (`H:MM`) and maximum elevation, and
 reports prediction progress. Missing position, altitude or valid UTC leaves the list unavailable instead of using stale
-inputs. Its AOS countdown updates as time passes from the scan's UTC snapshot. The pass list shows the age of the oldest
+inputs. Its AOS countdown updates as time passes from the scan's UTC snapshot, changes to `Now` at AOS, and is
+replaced with the next pass and its maximum elevation after LOS. Rows stay in their initial order while open. The pass list shows the age of the oldest
 stored TLE when UTC is available, updates it as time passes, and warns once per inventory generation when it reaches
 14 days. TLEs fetched together can have different epochs. When prediction completes with passes, the first pass is
 focused; returning from details preserves the selected row while the results remain available. Selecting a pass persists its record,

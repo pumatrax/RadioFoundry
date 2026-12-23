@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 pumatrax
 // netSvcTest's cases: each TCP service against the scripted peer, with fakes for the APRS engine and the radio core
 #include <stdio.h>
 #include <stdlib.h>

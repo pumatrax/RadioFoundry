@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+BOARD_NOT_WRITTEN += RTC	# RTC driver and board integration are not written
 # RT10 feature defaults (config/features.mk lists them all). The host link runs on the accessory jack's UART0; USB, PPP
 # and TCP_CONNS follow the platform (platform/hrc7000/config.mk)
 # DMR (hardware-rt10.md 7.1): the TCXO-modulation scheme on the shared RF-burst task; voice needs the codec merged (8)

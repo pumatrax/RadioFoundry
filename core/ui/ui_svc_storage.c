@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 pumatrax
 // The ui_svc.h calls storage-cps answers (docs/spec/settings-store.md, core/codeplug editing):
 //   - settings: each UI setting is read from where it is kept across power cycles. The radio core's own settings
 //     (key tones, tone volume, TX timeout, backlight time, battery saver) from radio_get_settings, which the radio
@@ -428,12 +429,13 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_POS_SOURCE:
 	case UI_SET_POS_FIXED_LAT:
 	case UI_SET_POS_FIXED_LON:
+	case UI_SET_POS_FIXED_ALT:
 	case UI_SET_POS_DMR_CALLS:
 	case UI_SET_POS_YSF_CALLS: {
 		position_cfg_t pc;
 		position_get_cfg(&pc);
 		return id == UI_SET_POS_SOURCE ? pc.pref : id == UI_SET_POS_FIXED_LAT ? pc.fix_lat :
-		       id == UI_SET_POS_FIXED_LON ? pc.fix_lon :
+		       id == UI_SET_POS_FIXED_LON ? pc.fix_lon : id == UI_SET_POS_FIXED_ALT ? pc.fix_alt_m :
 		       id == UI_SET_POS_DMR_CALLS ? pc.dmr_gps : pc.ysf_gps;
 	}
 #endif
@@ -441,6 +443,18 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return ui_svc_ram_get(id);
 	}
 }
+
+#if CONFIG_POSITION && CONFIG_SATELLITE_TLE
+bool ui_svc_utc_get(uint32_t *date, uint32_t *time)
+{
+	return position_utc_fields(date, time, hal_millis());
+}
+
+bool ui_svc_utc_set(uint32_t date, uint32_t time)
+{
+	return position_set_utc(date, time, hal_millis());
+}
+#endif
 
 int32_t ui_svc_setting_get(uint8_t id)
 {
@@ -792,6 +806,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_POS_SOURCE:
 	case UI_SET_POS_FIXED_LAT:
 	case UI_SET_POS_FIXED_LON:
+	case UI_SET_POS_FIXED_ALT:
 	case UI_SET_POS_DMR_CALLS:
 	case UI_SET_POS_YSF_CALLS: {
 		position_cfg_t pc;
@@ -808,6 +823,10 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 			if (value < -1800000000 || value > 1800000000)
 				return false;
 			pc.fix_lon = value;
+		} else if (id == UI_SET_POS_FIXED_ALT) {
+			if (value < INT16_MIN || value > INT16_MAX)
+				return false;
+			pc.fix_alt_m = (int16_t)value;
 		} else if (id == UI_SET_POS_DMR_CALLS) {
 			pc.dmr_gps = value != 0;
 		} else {

@@ -8,6 +8,7 @@
 #include <stdbool.h>
 #include "stm32f4xx_hal.h"
 #include "hal_system.h"
+#include "hal_rtc.h"
 
 typedef struct {
 	uint32_t hse_hz;
@@ -25,6 +26,7 @@ bool stm32_clock_init(const stm32_clock_t *c);
 
 // System services for board.system (sysboot.c): chip info, memory reads, reboot incl. the ROM DFU entry
 extern const hal_system_t stm32_system;
+extern const hal_rtc_t stm32_rtc;
 // First thing in main(): enters the ROM bootloader when a REBOOT ROM-DFU request armed it (does not return then)
 void stm32_sysboot_check(void);
 // The main stack, the interrupt handlers' once the scheduler runs (irq_stack.c): fill its free part (first thing in

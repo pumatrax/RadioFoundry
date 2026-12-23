@@ -4,6 +4,7 @@
 # the codec sectors 10 and 11 are never linked into (boards/mduv380/memory.ld, docs/spec/codec-placement.md).
 # 160x128 display, every row visible. The fault trace, the large font and LTO follow the platform
 # (platform/stm32f4/config.mk)
+CONFIG_RTC ?= $(CONFIG_SATELLITE_TLE)
 # APRS receive takes the HR_C6000's FM receive audio from the I2S stream (docs/spec/aprs.md 5.3). The iGate (RF to
 # APRS-IS through tools/aprs_gate.py, 1.9 KB) is off by default
 CONFIG_APRS_IGATE ?= n
@@ -14,14 +15,16 @@ CONFIG_APRS_IGATE ?= n
 CONFIG_SNMP ?= n
 CONFIG_NET_RIGCTL ?= n
 CONFIG_HOTSPOT_SPLIT ?= n
-MAXIMAL_VARS := LTO=1
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by default,
 # and Italian, off by default too, for YSF and the soft modem's options (about 20 KB; the HR_C7000 radios' maximal
 # builds keep Italian); Chinese stays out too (its glyph table does not fit beside the rest); SNMP, rig control and
-# split duplex, off by default (above), stay out as well, and so do the anti-aliased fonts, off by default too
+# split duplex, off by default (above), stay out as well, and so do the anti-aliased fonts, off by default too.
+# Satellite tracking (about 28 KB) doesn't fit beside APRS and the KISS TNC with every other switch on, so it is turned
+# off here, and RTC with it. The default image has all three
 MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL \
-	HOTSPOT_SPLIT FONT_AA
+	HOTSPOT_SPLIT FONT_AA RTC
+MAXIMAL_VARS := LTO=1 CONFIG_SATELLITE_TLE=n
 
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
 # docs/build-config.md, "Unsupported, not written, unconfirmed"): ci's maximal configuration leaves these off

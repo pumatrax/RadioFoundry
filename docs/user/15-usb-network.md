@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 pumatrax -->
 
 # USB Network Mode
 
@@ -55,6 +56,9 @@ go out within 2 s is dropped. Every address in 12.x.y.z other than your radio's 
 [control station mode](#control-station-for-dispatch-software) replace the first two rows.
 
 ## Serial tools in network mode
+
+The Windows position and UTC helper can run alongside the browser's radio controls and audio. See
+[Satellite Tracking](18-satellite.md#track-a-satellite) for setup.
 
 The debug link, the MMDVM hotspot protocol and the CPS protocol stay reachable over UDP port 3334 at the radio's
 address:
@@ -236,6 +240,30 @@ Received audio follows the volume knob. `tools/usrp_client.py` is a small test p
 (`tools/usrp_client.py <radio address> tone 1000 3` transmits a tone for 3 seconds).
 
 Which radios can transmit FM this way is in the [Radio reference](23-radios.md); on the others USRP carries DMR only.
+
+### Computer microphone in the radio page
+
+On Windows, the microphone helper opens the radio's existing page on your computer. It sends microphone audio to the
+radio over USRP; it does not change the radio's firmware. Network audio must be in the firmware, and FM transmit
+requires an FM host-audio path. DMR transmit also needs the radio's voice codec.
+
+1. Connect the radio by USB and switch it to network mode. Install Python 3 for Windows if needed.
+2. Close other programs sending USRP audio to the radio. USRP has no exclusive session: another sender can interrupt
+   or be interrupted by this helper.
+3. In the RadioFoundry checkout, double-click `tools\web_mic.cmd`, or run `py -3 tools\web_mic.py` in a terminal.
+   Keep the window open. The helper finds the USB adapter and opens a local `http://127.0.0.1:<port>/` page.
+   If more than one radio is connected, run `py -3 tools\web_mic.py --adapter INDEX` using the index it prints.
+4. On that page, click **Enable computer microphone** and allow microphone access in the browser. Hold the existing
+   **Hold to talk** button, the drawn PTT, or Space to transmit. **Listen** still plays received audio.
+5. Click **Use radio microphone** to return PTT to the radio's microphone. Close the page and stop the helper with
+   Ctrl+C when finished.
+
+Use the local page the helper opens, not the radio's direct HTTP address: browsers require a secure context for
+microphone access. If the microphone, page, or connection stops, PTT is released and computer-microphone mode stays
+selected until you explicitly switch back. A transmission stops after three minutes or if microphone frames stop.
+Release PTT, select **Use radio microphone**, then enable the computer microphone again before retrying. The helper
+cannot confirm that the radio accepted or transmitted the audio.
+Test on an appropriate channel and observe your license and local rules.
 
 ## Programming over the network
 

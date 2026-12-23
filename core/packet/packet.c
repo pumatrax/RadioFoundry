@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 pumatrax
 // The packet layer (packet.h, docs/spec/packet.md): the frame queue and the transmission it builds, the receive path
 // and the host's KISS output, shared by the sources (APRS, the KISS TNC).
 #include "config.h"
@@ -571,6 +572,7 @@ bool packet_tx_take(packet_job_t *job, uint32_t now_ms)
 	}
 #endif
 	job->hz = c->hz;
+	job->source = (packet_src_t)si;
 	job->narrow = c->narrow;
 	job->level = c->level;
 	job->power = c->power;

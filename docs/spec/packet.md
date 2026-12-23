@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 pumatrax -->
 
 # Packet layer
 
@@ -64,6 +65,9 @@ transmission.
 | Tones | 512 bytes (4096 symbols, 3.4 s) | 768 bytes (6144 symbols, 5.1 s) |
 | Host output ring | 512 bytes (256 without `PACKET_RX`) | 1024 bytes |
 
+APRS may queue at most two frames, with a combined length of `AX25_FRAME_MAX + 144` bytes. TNC frames use the
+remaining queue slots.
+
 With the TNC, two frames of 256 bytes of information and no digipeaters (274 bytes with the FCS, at most 2630
 symbols stuffed) fit after a 300 ms TXDELAY (360 symbols).
 
@@ -101,6 +105,9 @@ not critical) and `packet_tx_pending` says one waits.
    with the channel's transmit subtone for an on-channel job, none otherwise. 25 ms.
 3. SEND: `board.afsk->tx_start`; at most 6 s.
 4. Back: transmitter off; a retuned job retunes the user's channel exactly as it was.
+
+While a KISS packet-mode job is keyed, the status pill says "TX PACKET" and Home says "SENDING". APRS jobs instead
+say "TX APRS". The normal display returns when the job ends or is aborted.
 
 PTT, a channel change or any request other than beeps, DMR focus and settings aborts a job. During dual watch a
 retuned job interrupts the watch (aprs.md 6). The radio's TX timeout applies as for PTT.
@@ -181,6 +188,10 @@ own size, not up to twice that. It is on while the KISS setting is (`packet_host
 dropped whole and counted in `host_dropped`; the host retries. The host link sends it KISS encoded on the serial or
 UDP port (`packet_host_output`); the network services on TCP take it a whole frame at a time
 (`packet_host_frame_take`, `tcp-services.md`). A frame the host link has begun is finished on the serial port first.
+The host output ring stores whole unencoded frames: received frames as DATA, and APRS's SetHardware 'G' lines. It is
+on while the KISS setting is (`packet_host_set`). A frame that doesn't fit is dropped whole and counted in
+`host_dropped`; the host retries. `packet_host_output` encodes bytes for the serial or UDP port;
+`packet_host_frame_take` gives network services whole frames unless serial output has begun one (`tcp-services.md`).
 
 ## 8. Views and locking
 

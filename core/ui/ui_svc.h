@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 pumatrax
 // What the UI needs from packages it doesn't own, as thin calls. ui_svc_stub.c defines every one weakly with a
 // harmless "not in this build" behavior, so the UI builds and runs alone; the owning package defines the real one
 // (a strong definition replaces the weak one at link time). docs/spec/ui.md lists who owns what.
@@ -261,9 +262,10 @@ uint8_t ui_svc_ars_state(void);
 // --- Location ---
 typedef struct {
 	bool fix;
+	bool computer;		// the position comes from the computer, not the board GPS
 	uint8_t sats;		// used in the fix
 	int32_t lat_e7, lon_e7;	// degrees x 1e7
-	int16_t alt_m;
+	int32_t alt_m;
 	bool alt_ok;
 	uint8_t mode;		// 1 no fix, 2 2D, 3 3D, 0 unknown (CONFIG_GPS_SKY)
 	uint8_t in_view;	// satellites the receiver reports: ui_svc_gps_sat 0 .. in_view - 1
@@ -278,8 +280,13 @@ bool ui_svc_position(ui_position_t *out);	// false: no GPS on this radio (or off
 enum { UI_FOTA_NONE, UI_FOTA_RECEIVING, UI_FOTA_VERIFYING, UI_FOTA_INSTALLING };
 uint8_t ui_svc_fota(uint8_t *pct, uint32_t *step);
 #endif
+bool ui_svc_position_screen(ui_position_t *out);	// Position screen, including the selected computer source
 #if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
 bool ui_svc_position_save_gps(void);	// save the current fresh board fix as the fixed-position fallback
+#endif
+#if CONFIG_POSITION && CONFIG_SATELLITE_TLE
+bool ui_svc_utc_get(uint32_t *date, uint32_t *time);
+bool ui_svc_utc_set(uint32_t date, uint32_t time);
 #endif
 #if CONFIG_SATELLITE_TLE
 uint8_t ui_svc_satellite_count(void);
@@ -517,6 +524,7 @@ typedef enum {
 	// Our position sent in YSF DN calls 0 / 1 (Settings > Location and quick settings, CONFIG_YSF; the position
 	// service's, as UI_SET_POS_DMR_CALLS)
 	UI_SET_POS_YSF_CALLS,
+	UI_SET_POS_FIXED_ALT,
 	UI_SET_COUNT
 } ui_setting_t;
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 pumatrax
 // APRS on FM (aprs.h, aprs_int.h): APRS's side of AX.25, a source of the packet layer (core/packet). Who we are (the
 // callsign), our packets (position, status, messages with acks), the host's frames in APRS mode and APRS-IS lines on
 // the host port, and what is heard (station list, messages to us, digipeater, iGate). The layer queues and sends the

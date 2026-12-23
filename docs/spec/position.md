@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 pumatrax -->
 
 # Position
 
@@ -18,7 +19,7 @@ the UI in `core/ui/ui_position.c` and Settings > Location, the debug link in `co
 | YSF DN calls ([ysf.md](ysf.md) 5.6) | `CONFIG_YSF` | `position_now`: the position for what is sent and for the caller's distance; the "Send in YSF calls" setting (`position_cfg_t.ysf_gps`) |
 | LRRP answers and triggered reports ([dmr-data.md](dmr-data.md) 6) | `CONFIG_DMR_LRRP` | `position_report` through the data service's `ownPosition` hook |
 | APRS beacons ([aprs.md](aprs.md) 7) | `CONFIG_APRS` | `position_fix` (exact; the AX.25 packet formats its own ambiguity, the DMR report gets `position_blur`) |
-| Tools > Position ([ui.md](ui.md) 2.3) | `CONFIG_GPS` | `position_gps`, `position_gps_sat` |
+| Tools > Position ([ui.md](ui.md) 2.3) | `CONFIG_GPS` or `CONFIG_POSITION_HOST` | board GPS or selected host fix |
 
 | Switch | Set by | Builds |
 |---|---|---|
@@ -42,8 +43,11 @@ Position source (setting: Auto, GPS, Computer, Fixed):
 | Computer | host NMEA: `position_nmea(..., gps = false)` | the same |
 | Fixed | the settings: latitude, longitude, altitude | position only |
 
-- Auto takes a GPS fix younger than 60 s (`POSITION_STALE_MS`), else a configured fixed position, else a host fix
-  younger than 60 s. This lets a saved location remain in use while GPS acquires a lock.
+The Windows position helper shows coordinates from a valid serial GPS GGA fix. While no fix is available, it reports
+whether the port has received data, a GGA sentence was rejected, or the receiver reports no fix.
+
+- Auto takes a GPS fix younger than 60 s (`POSITION_STALE_MS`), else a fresh host fix, else a configured fixed
+  position.
 - Satellite prediction uses the selected source when it has coordinates and altitude, then falls back to an
   altitude-bearing fixed position if that source is unavailable. It obtains date and UTC independently from a fresh
   GPS or host NMEA stream. RMC date and GGA/RMC time components are retained even when a sentence reports no position
@@ -54,6 +58,27 @@ Position source (setting: Auto, GPS, Computer, Fixed):
   source nothing reads too: a host fix while the GPS has one, the date and time, the GPS last heard.
 - Host fixes and their UTC are not saved across a restart. The host must send fresh position, altitude and date/time
   sentences again; a fixed position still needs fresh UTC for satellite prediction.
+  altitude-bearing fixed position if that source is unavailable. In Auto it prefers GPS, then an altitude-bearing
+  fixed position, then a fresh altitude-bearing host fix. A fixed position without altitude does not hide a host fix
+  that has altitude.
+- Satellite UTC is a running clock, independent of the selected coordinate source. A valid GPS RMC sets it;
+  host RMC sets it while no valid GPS RMC has arrived in 60 s. Manual entry sets it immediately; the next eligible
+  RMC synchronizes it again. It advances from the monotonic timer even after the input stops.
+  The radio task advances it regularly across timer wraps. Two-digit years are 1980-2079; after that range UTC is
+  unavailable rather than wrapping into 1980.
+- Host positions are not saved across a restart. A fixed position persists. With `CONFIG_RTC`, a board calendar
+  restores valid UTC on startup; otherwise UTC must be set or synchronized again. Manual updates and the first
+  eligible RMC are saved promptly. Later RMC updates are saved at most once per minute; failures retry after five
+  seconds. The write runs outside the position lock, and an update during a write remains pending. A missing,
+  invalid or failed calendar never supplies UTC. Whether it runs during power-off depends on the board's backup power.
+  The STM32 driver uses LSE without resetting the backup domain. It reserves backup register 16 as a validity marker,
+  clears it before changing the calendar and restores it only after a successful write. Other backup registers are left
+  intact. The marker distinguishes 1980-1999 from 2080 onward, which is outside the supported range. An incompatible
+  RTC clock source or failed register synchronization is reported as an error.
+- Tools > Position shows a selected fresh computer fix as Computer, including coordinates and available altitude,
+  speed and UTC. When Computer is selected but has no fresh fix, it says No fix yet. In Auto, the screen shows the
+  computer fix when it is the active source. Host fixes expire after 60 seconds. Satellite details are unavailable
+  for a computer fix; the status strip's GPS icon continues to describe only the board receiver.
 - **Save GPS position** in Settings > Location copies the current fresh board fix into the fixed-position settings.
   In Auto, that saved coordinate is used after fresh GPS and host fixes are unavailable, including while GPS acquires
   a fix after startup. Saving requires a current GPS fix and does not change the selected source.
@@ -140,14 +165,17 @@ Settings > Location, with `CONFIG_POSITION`:
 | Send in DMR calls | on: our position goes into every DMR voice call. Off: only on channels whose codeplug setting asks for it ([dmr-voice.md](dmr-voice.md) 3.1). "DMR position: not in this build" without `CONFIG_DMR_GPS` |
 | Send in YSF calls | on: our position goes into every YSF DN call (`CONFIG_YSF`; quick settings tile 5 on a YSF channel is the same setting) |
 
-Fixed position (`fixed-pos`, `ui_position.c`). Rows: Latitude and Longitude ("Not set" while both are 0). OK opens an
+Fixed position (`fixed-pos`, `ui_position.c`). Latitude and Longitude say "Not set" while both are 0. OK opens an
 editor in decimal degrees to 4 places (about 11 m): the digits fill `DD.DDDD` or `DDD.DDDD` from the left (a
 longitude's first digit of 2-9 gets its leading zero by itself), a digit that would pass 90 or 180 degrees is refused
 with a toast, Up / Down or the knob switch N / S or E / W, BACK takes the last digit back (with none typed it closes
 the editor unchanged), OK saves with the places not typed as zeros. The editor starts with the stored value shown;
 the first digit starts over.
 
-The altitude and the ambiguity are set over the debug link.
+Alt is the fixed altitude in meters, -32767 to 32767; the unset value is distinct from zero. Type digits, use
+Up / Down to change sign, and press OK. With satellite tracking built, UTC date and UTC time are six-digit
+`DDMMYY` and `HHMMSS` fields. Both must be entered before a previously unset clock starts. Invalid dates and times
+are refused. The ambiguity is set over the debug link.
 
 ## 7. Debug link
 
@@ -162,6 +190,12 @@ APRS or not:
 | `set.aprs_pos_src`, `set.aprs_dmr_gps`, `set.ysf_gps`, `set.pos_ambiguity`, `set.pos_lat`, `set.pos_lon` | the settings (the settings part of the view, `aprs_set`) |
 | `pos.gps_heard`, `pos.gps_fix`, `pos.gps_sats` | in `aprs_set`, after the settings (the `aprs` part is full on radios with APRS receive and a fix): the board GPS (`CONFIG_GPS`) |
 | `pos.gps_present`, `pos.gps_on` | in `aprs_set`: the module was heard; it is powered and listened to now (`board_t.gps`, `CONFIG_GPS`) |
+| `set.pos_alt_m` | fixed altitude in meters, -32768 when unset |
+| `pos.utc_valid`, `pos.utc_date`, `pos.utc_time` | clock validity and, when valid, `DDMMYY` and `HHMMSS` (`CONFIG_SATELLITE_TLE`) |
+| `pos.rtc` | in `aprs_set`: `unset`, `ready`, or `error` (`CONFIG_RTC`); ready means a valid calendar was read or written, not that power-off retention is verified |
+| `pos.gps_heard`, `pos.gps_fix`, `pos.gps_sats` | the board GPS (`CONFIG_GPS`) |
+| `set.aprs_pos_src`, `set.aprs_dmr_gps`, `set.pos_ambiguity`, `set.pos_lat`, `set.pos_lon` | the settings (the settings part of the view, `aprs_set`) |
+| `pos.gps_present`, `pos.gps_on` | in `aprs_set`, after the settings (the `aprs` part is full on radios with APRS receive): the module was heard; it is powered and listened to now (`board_t.gps`, `CONFIG_GPS`) |
 | `pos.gps_nmea`, `pos.gps_baud` | in `aprs_set`: valid / bad sentences / bytes received; the rate listened at; 0 while off, once given up, or unknown |
 
 The APRS command's SET fields for the fixed latitude and longitude, the source, "Send in DMR calls", "Send in YSF calls" and the
@@ -173,5 +207,8 @@ ambiguity, and its NMEA operation (host half), are answered by the position serv
 |---|---|
 | `tests/host/radioCoreTest.c` `test_position` (a build without APRS) | GPS fix to LRRP and the Position screen; UTC date retained from void RMC through a valid GGA, independent UTC when Fixed is selected; saving a current GPS fix to persistent fixed fallback and using it after the live fix ages out; "Send in DMR calls" saved with its own marker and back after a restart; GPS Info sent with it on, not with it off; the fixed position on a radio without a GPS answers LRRP and goes out in calls after a restart; source GPS excludes the fixed position; a record APRS stored before; defaults |
 | `tests/host/aprsRadioTest.c` | APRS saves its settings without changing the position's; the host NMEA path |
+| `tests/host/radioCoreTest.c` `test_position_rtc` | RTC restore, invalid data, write failure and retry, concurrent updates, and GPS/host priority |
+| `tests/host/stm32RtcTest.c` | calendar register logic and failure paths in a register model; actual register timing and backup power need hardware |
+| `tests/hil/test_satellite.py` `test_rtc_survives_restart` | opt-in software restart; it does not establish power-off retention |
 | `tests/host/uiFlowTest.c` | the Settings > Location rows, the Fixed position page and its editor |
 | `tests/hil/test_gps.py` (opt-in) | the position keys and settings on the radio, with and without APRS |

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 pumatrax
 // The position service on the debug link (docs/spec/debuglink.md 3.16, docs/spec/position.md): the "pos" keys of the
 // aprs view sections and the position part of the APRS command (the position settings' fields, NMEA as from the
 // host). There with or without APRS; built without CONFIG_POSITION: "pos.built=0".
@@ -25,6 +26,12 @@ void debuglink_view_position(uint8_t part, dl_text_t *t)
 			c.ysf_gps, c.ambiguity);
 		dl_text_deg(t, "set.pos_lat", c.fix_lat);
 		dl_text_deg(t, "set.pos_lon", c.fix_lon);
+		dl_text(t, "set.pos_alt_m=%d\n", (int)c.fix_alt_m);
+#if CONFIG_RTC
+		static const char *const rtc_status[] = { "unset", "ready", "error" };
+		uint8_t rtc = position_rtc_status();
+		dl_text(t, "pos.rtc=%s\n", rtc_status[rtc < 3 ? rtc : POSITION_RTC_ERROR]);
+#endif
 #if CONFIG_GPS
 		// The board's receiver (board_t.gps): its fix, the module heard, powered and listened to now, its counters
 		// and rate. Here, not in the aprs part: that part outgrew a reply on radios with APRS receive and a fix
@@ -43,6 +50,14 @@ void debuglink_view_position(uint8_t part, dl_text_t *t)
 	uint32_t err_m = 0, now_ms = hal_millis();
 	uint8_t src = position_report(&f, &err_m, now_ms);
 	dl_text(t, "pos.built=1\npos.host_built=%u\npos.src=%s\n", CONFIG_POSITION_HOST, srcs[src < 4 ? src : 0]);
+#if CONFIG_SATELLITE_TLE
+	uint32_t date, utc;
+	bool utc_valid = position_utc_fields(&date, &utc, now_ms);
+	dl_text(t, "pos.utc_valid=%u\n", utc_valid);
+	if (utc_valid) {
+		dl_text(t, "pos.utc_date=%06u\npos.utc_time=%06u\n", (unsigned)date, (unsigned)utc);
+	}
+#endif
 	if (src != POSITION_SRC_NONE) {
 		// As a DMR report gives it: the ambiguity applied
 		dl_text_deg(t, "pos.lat", f.lat);

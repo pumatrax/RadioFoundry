@@ -145,6 +145,9 @@
 #ifndef CONFIG_SATELLITE_TLE
 #define CONFIG_SATELLITE_TLE		0
 #endif
+#ifndef CONFIG_RTC
+#define CONFIG_RTC			0
+#endif
 #ifndef CONFIG_TASK_STACKS
 #define CONFIG_TASK_STACKS		CONFIG_DEBUGLINK
 #endif
@@ -569,6 +572,9 @@
 #if CONFIG_SATELLITE_TLE && !CONFIG_DEBUGLINK
 #error "CONFIG_SATELLITE_TLE needs CONFIG_DEBUGLINK"
 #endif
+#if CONFIG_RTC && !CONFIG_SATELLITE_TLE
+#error "CONFIG_RTC needs CONFIG_SATELLITE_TLE"
+#endif
 #if CONFIG_TASK_STACKS && !CONFIG_DEBUGLINK
 #error "CONFIG_TASK_STACKS needs CONFIG_DEBUGLINK"
 #endif
@@ -686,8 +692,12 @@
 #if CONFIG_YSF && !CONFIG_DMR
 #error "CONFIG_YSF needs CONFIG_DMR (its voice is the DMR vocoder's)"
 #endif
-#if (CONFIG_APRS_RX && !CONFIG_APRS_AFSK) || (CONFIG_APRS_IGATE && !(CONFIG_APRS_RX && CONFIG_HOSTLINK))
-#error "an APRS sub-feature is on without its parent (APRS_RX needs APRS_AFSK; APRS_IGATE needs APRS_RX and HOSTLINK)"
+#if (CONFIG_APRS_RX && !CONFIG_APRS_AFSK) || (CONFIG_APRS_IGATE && !(CONFIG_APRS_RX && CONFIG_HOSTLINK)) || \
+    (CONFIG_PACKET_TNC && !CONFIG_APRS_AFSK)
+#error "an APRS sub-feature is on without its parent (APRS_RX and PACKET_TNC need APRS_AFSK; APRS_IGATE needs APRS_RX and HOSTLINK)"
+#endif
+#if (CONFIG_APRS_AFSK && !CONFIG_PACKET) || (CONFIG_PACKET_RX && !CONFIG_PACKET)
+#error "CONFIG_PACKET is derived: APRS_AFSK and PACKET_TNC need it"
 #endif
 #if !CONFIG_FM && !CONFIG_DMR
 #error "at least one of CONFIG_FM and CONFIG_DMR"

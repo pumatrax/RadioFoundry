@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 pumatrax
 // The UI host simulator (ui_sim.h). Everything core/ui needs from the firmware is simulated here: the board
 // descriptor, hal_millis, the radio core (radio_get_view / radio_req_*), the codeplug, the host link and the
 // services other packages own (ui_svc.h; the settings store is the weak one from ui_svc_stub.c).
@@ -11,7 +12,7 @@
 //   ptt / ptt:<ms>      PTT pressed for 1 s / ms (counted); pttdown ... pttup holds it
 //   mondown ... monup   the monitor key held (FM: the squelch held open)
 //   datatx / dataend    DMR data goes out without PTT (ARS, SMS, IP): the view says TX; it ends
-//   aprstx / aprsend    an APRS RF beacon keys the transmitter / returns to the selected channel
+//   aprstx / packettx / aprsend    an APRS or packet transmission starts / returns to the selected channel
 //   dtmf:<digits>       during TX: the radio core has sent these DTMF digits (the TX screen's DTMF line)
 //   wait:<ms>           time passes
 //   reboot              power off and on: the screens start over, the settings stay
@@ -523,6 +524,23 @@ board_t board = {
 static uint32_t now_ms = 1000;
 uint32_t hal_millis(void) { return now_ms; }
 uint32_t sim_now(void) { return now_ms; }
+#if CONFIG_POSITION && CONFIG_SATELLITE_TLE
+static uint32_t sim_utc_date, sim_utc_time;
+static bool sim_utc_valid;
+bool ui_svc_utc_get(uint32_t *date, uint32_t *time)
+{
+	*date = sim_utc_date;
+	*time = sim_utc_time;
+	return sim_utc_valid;
+}
+bool ui_svc_utc_set(uint32_t date, uint32_t time)
+{
+	sim_utc_date = date;
+	sim_utc_time = time;
+	sim_utc_valid = true;
+	return true;
+}
+#endif
 
 // Stand-ins for firmware pieces core/ui calls
 static bool hotspot_on;
@@ -2644,6 +2662,7 @@ bool bt_pair_answer(bool accept)
 // none, but the Position screens still read the fix below
 enum { SIM_GPS_NONE, SIM_GPS_SEARCH, SIM_GPS_FIX };
 static uint8_t sim_gps;
+static uint8_t sim_computer;
 static const hal_gps_t sim_gps_hal;	// every hook NULL: fitted, always on
 
 bool ui_svc_position(ui_position_t *out)
@@ -2664,6 +2683,17 @@ bool ui_svc_position(ui_position_t *out)
 	return true;
 }
 
+bool ui_svc_position_screen(ui_position_t *out)
+{
+	if (!ui_svc_position(out))
+		return false;
+	if (sim_computer) {
+		out->computer = true;
+		out->fix = sim_computer == 1;
+	}
+	return true;
+}
+
 #if CONFIG_SATELLITE_TLE
 static uint8_t sim_satellite_selected;
 static bool sim_satellite_predicting;
@@ -2673,6 +2703,9 @@ static bool sim_satellite_path_pending;
 static bool sim_satellite_los_pending;
 static bool sim_satellite_future_pass;
 static bool sim_satellite_empty;
+static bool sim_satellite_refresh_test;
+static bool sim_satellite_pass_visible, sim_satellite_pass_pending, sim_satellite_pass_next, sim_satellite_remove_first;
+static uint8_t sim_satellite_scan_requests;
 static uint16_t sim_satellite_tle_age_days;
 static uint32_t sim_satellite_test_id_offset;
 static const char *const sim_satellite_names[] = { "ISS", "NOAA 19", "SO-50", "AO-91", "AO-123" };
@@ -2789,7 +2822,11 @@ void ui_svc_satellite_arm(void) { }
 
 bool ui_svc_satellite_scan(bool enabled)
 {
-	(void)enabled;
+	if (enabled && sim_satellite_refresh_test) {
+		sim_satellite_scan_requests++;
+		if (sim_satellite_scan_requests > 1u)
+			sim_satellite_predicting = sim_satellite_scan_requests == 2u;
+	}
 	return true;
 }
 
@@ -2800,17 +2837,21 @@ void ui_svc_satellite_scan_state(uint8_t *status, uint8_t *completed, uint8_t *t
 	if (status != NULL) *status = sim_satellite_predicting ? RADIO_SAT_SCAN_RUNNING : RADIO_SAT_SCAN_COMPLETE;
 	if (completed != NULL) *completed = sim_satellite_predicting ? 2u : ui_svc_satellite_count();
 	if (total != NULL) *total = ui_svc_satellite_count();
-	if (passes != NULL) *passes = sim_satellite_predicting || sim_satellite_no_passes ? 0u : ui_svc_satellite_count();
+	if (passes != NULL) *passes = sim_satellite_predicting || sim_satellite_no_passes ? 0u :
+		ui_svc_satellite_count() - (sim_satellite_remove_first && !sim_satellite_empty ? 1u : 0u);
 }
 
 bool ui_svc_satellite_pass(uint8_t rank, radio_satellite_pass_t *pass)
 {
-	if (rank >= ui_svc_satellite_count() || pass == NULL)
+	uint8_t index = rank + (sim_satellite_remove_first ? 1u : 0u);
+	if (index >= ui_svc_satellite_count() || pass == NULL)
 		return false;
-	pass->record_index = rank;
-	pass->aos_minutes = sim_satellite_eta_minutes[rank];
-	pass->maximum_elevation_deg = sim_satellite_max_elevations[rank];
-	pass->visible_now = false;
+	pass->record_index = index;
+	pass->aos_minutes = index == 0u && sim_satellite_pass_next ? 172u : sim_satellite_eta_minutes[index];
+	pass->maximum_elevation_deg = index == 0u && sim_satellite_pass_next ? 22u :
+				      sim_satellite_max_elevations[index];
+	pass->visible_now = index == 0u && sim_satellite_pass_visible;
+	pass->pending = index == 0u && sim_satellite_pass_pending;
 	return true;
 }
 
@@ -3044,6 +3085,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #if CONFIG_BT
 	sim_bt_reset("none");
 #endif
+	sim_computer = 0;
 	board.bands = bands;
 	board.band_count = sizeof bands / sizeof bands[0];
 	board.power_count = sizeof power_names / sizeof power_names[0];
@@ -3070,6 +3112,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_satellite_los_pending = false;
 	sim_satellite_future_pass = false;
 	sim_satellite_empty = false;
+	sim_satellite_refresh_test = false;
+	sim_satellite_pass_visible = sim_satellite_pass_pending = sim_satellite_pass_next = false;
+	sim_satellite_remove_first = false;
+	sim_satellite_scan_requests = 0u;
 	sim_satellite_tle_age_days = 1u;
 	memset(&satellite_view, 0, sizeof satellite_view);
 #endif
@@ -3170,6 +3216,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_POS_SOURCE, 0);
 	ui_svc_setting_set(UI_SET_POS_FIXED_LAT, 0);
 	ui_svc_setting_set(UI_SET_POS_FIXED_LON, 0);
+	ui_svc_setting_set(UI_SET_POS_FIXED_ALT, INT16_MIN);
+#if CONFIG_POSITION && CONFIG_SATELLITE_TLE
+	sim_utc_valid = false;
+#endif
 	ui_svc_setting_set(UI_SET_POS_DMR_CALLS, 0);
 	ui_svc_setting_set(UI_SET_POS_YSF_CALLS, 0);
 	ui_svc_setting_set(UI_SET_LONG_PRESS_MS, 600);	// settings a flow changes start from their defaults
@@ -3513,9 +3563,15 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "aprs_smart") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.smart);
 	else if (strcmp(key, "aprs_via") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.via);
 	else if (strcmp(key, "pos_source") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_SOURCE));
+#if CONFIG_POSITION && CONFIG_SATELLITE_TLE
+	else if (strcmp(key, "utc_valid") == 0) snprintf(got, sizeof got, "%u", sim_utc_valid);
+	else if (strcmp(key, "utc_date") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_utc_date);
+	else if (strcmp(key, "utc_time") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_utc_time);
+#endif
 	else if (strcmp(key, "aprs_power") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.power);
 	else if (strcmp(key, "aprs_path") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.path);
 	else if (strcmp(key, "aprs_ssid") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.ssid);
+	else if (strcmp(key, "pos_alt") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_FIXED_ALT));
 	else if (strcmp(key, "pos_lat") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_FIXED_LAT));
 	else if (strcmp(key, "pos_lon") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_FIXED_LON));
 	else if (strcmp(key, "pos_ysfgps") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_YSF_CALLS));
@@ -3577,10 +3633,11 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(1500);
 		return true;
 	}
-	if (strcmp(t, "aprstx") == 0 || strcmp(t, "aprsend") == 0) {
-		bool on = strcmp(t, "aprstx") == 0;
+	if (strcmp(t, "aprstx") == 0 || strcmp(t, "packettx") == 0 || strcmp(t, "aprsend") == 0) {
+		bool on = strcmp(t, "aprsend") != 0;
 		view.state = on ? RS_TX : RS_IDLE;
 		view.aprs_tx = on;
+		view.packet_tnc_tx = strcmp(t, "packettx") == 0;
 		changed();
 		advance(200);
 		return true;
@@ -4381,6 +4438,11 @@ static bool run_token(char *t, char *err, size_t len)
 			step();
 		return true;
 	}
+	if (strcmp(t, "computer") == 0 && arg != NULL) {
+		sim_computer = strcmp(arg, "fix") == 0 ? 1 : 2;
+		advance(TICK_MS);
+		return true;
+	}
 	if ((strcmp(t, "knob") == 0 || strcmp(t, "override") == 0) && arg != NULL) {
 		// The level the radio core passed on (radio_view_t.volume) and where from: the knob a radio's MCU reads,
 		// the debug link's override, or the stored step of a radio without a knob ("softvol"). "knob" also makes
@@ -4484,6 +4546,37 @@ static bool run_token(char *t, char *err, size_t len)
 #if CONFIG_SATELLITE_TLE
 	if (strcmp(t, "satempty") == 0) {
 		sim_satellite_empty = true;
+		return true;
+	}
+	if (strcmp(t, "satrefresh") == 0) {
+		sim_satellite_refresh_test = true;
+		return true;
+	}
+	if (strcmp(t, "satnow") == 0) {
+		sim_satellite_pass_visible = true;
+		sim_satellite_pass_pending = false;
+		changed();
+		advance(200);
+		return true;
+	}
+	if (strcmp(t, "satpending") == 0) {
+		sim_satellite_pass_visible = false;
+		sim_satellite_pass_pending = true;
+		changed();
+		advance(200);
+		return true;
+	}
+	if (strcmp(t, "satnext") == 0) {
+		sim_satellite_pass_visible = sim_satellite_pass_pending = false;
+		sim_satellite_pass_next = true;
+		changed();
+		advance(200);
+		return true;
+	}
+	if (strcmp(t, "satremove") == 0) {
+		sim_satellite_remove_first = true;
+		changed();
+		advance(200);
 		return true;
 	}
 	if (strcmp(t, "satagestale") == 0) {

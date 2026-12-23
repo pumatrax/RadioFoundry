@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 pumatrax
 // The position service (position.h). One state block, p, under LOCK(): the GPS driver writes it, the radio, UI and
 // debug link tasks read it.
 #include <string.h>
 #include "position/position.h"
 #include "position/nmea.h"
 #include "board.h"
+#if CONFIG_SATELLITE_TLE
+#include "position/utc.h"
+#endif
 
 typedef struct {
 	bool valid;
@@ -22,6 +26,20 @@ static void (*unlock_fn)(void) = nolock;
 
 static struct {
 	position_cfg_t cfg;
+#if CONFIG_SATELLITE_TLE
+	bool clock_valid;
+	int64_t clock_seconds;
+	uint32_t clock_ms;
+#if CONFIG_RTC
+	bool rtc_dirty, rtc_force, rtc_attempted, rtc_source_seen;
+	uint8_t rtc_status;
+	uint32_t rtc_generation, rtc_attempt_ms;
+#endif
+#if CONFIG_GPS && CONFIG_POSITION_HOST
+	bool gps_clock_valid;
+	uint32_t gps_clock_ms;
+#endif
+#endif
 #if CONFIG_POSITION_HOST
 	fix_t host;
 #endif
@@ -261,9 +279,18 @@ uint8_t position_fix_for_satellite(position_fix_t *out, uint32_t now_ms)
 	LOCK();
 	uint8_t src = POSITION_SRC_NONE;
 #if CONFIG_GPS
-	if (allows(POSITION_GPS) && board_has_gps() && fresh(&p.gps, now_ms)) {
+	if (allows(POSITION_GPS) && board_has_gps() && fresh(&p.gps, now_ms) &&
+	    (p.cfg.pref != POSITION_AUTO || p.gps.f.alt_m != POSITION_ALT_NONE)) {
 		*out = p.gps.f;
 		src = POSITION_SRC_GPS;
+	}
+#endif
+#if CONFIG_POSITION_HOST
+	if (src == POSITION_SRC_NONE && p.cfg.pref == POSITION_AUTO && (!fixed_set() || p.cfg.fix_alt_m == INT16_MIN) &&
+	    fresh(&p.host, now_ms) &&
+	    p.host.f.alt_m != POSITION_ALT_NONE) {
+		*out = p.host.f;
+		src = POSITION_SRC_HOST;
 	}
 #endif
 	if (src == POSITION_SRC_NONE && allows(POSITION_FIXED) && fixed_set()) {
@@ -285,38 +312,107 @@ uint8_t position_fix_for_satellite(position_fix_t *out, uint32_t now_ms)
 	return src;
 }
 
-#if CONFIG_GPS || CONFIG_POSITION_HOST
-static bool utc_in_date(fix_t *f, uint32_t now_ms)
+static void clock_advance(uint32_t now_ms)
 {
-	bool date = in_date(&f->utc_date_valid, f->utc_date_ms, now_ms);
-	bool time = in_date(&f->utc_time_valid, f->utc_time_ms, now_ms);
-	return date && time;
-}
+#if CONFIG_GPS && CONFIG_POSITION_HOST
+	if (p.gps_clock_valid && (int32_t)(now_ms - p.gps_clock_ms) >= (int32_t)POSITION_STALE_MS)
+		p.gps_clock_valid = false;
 #endif
+	if (p.clock_valid && (int32_t)(now_ms - p.clock_ms) >= 0) {
+		uint32_t elapsed = (now_ms - p.clock_ms) / 1000u;
+		p.clock_seconds += elapsed;
+		p.clock_ms += elapsed * 1000u;
+	}
+}
 
 bool position_utc_fields(uint32_t *date_ddmmyy, uint32_t *utc_hms, uint32_t now_ms)
 {
 	if (date_ddmmyy == NULL || utc_hms == NULL)
 		return false;
 	LOCK();
-#if CONFIG_GPS
-	if (!p.gps_off && utc_in_date(&p.gps, now_ms)) {
-		*date_ddmmyy = p.gps.f.date;
-		*utc_hms = p.gps.f.utc_hms;
-		UNLOCK();
-		return true;
-	}
+	clock_advance(now_ms);
+	bool valid = p.clock_valid;
+	int64_t seconds = p.clock_seconds;
+	UNLOCK();
+	return valid && utc_to_fields(seconds, date_ddmmyy, utc_hms);
+}
+
+bool position_set_utc(uint32_t date_ddmmyy, uint32_t utc_hms, uint32_t now_ms)
+{
+	int64_t seconds;
+	if (!utc_from_fields(date_ddmmyy, utc_hms, &seconds)) return false;
+	LOCK();
+	p.clock_seconds = seconds;
+	p.clock_ms = now_ms;
+	p.clock_valid = true;
+#if CONFIG_RTC
+	p.rtc_dirty = true;
+	p.rtc_force = true;
+	p.rtc_generation++;
 #endif
-#if CONFIG_POSITION_HOST
-	if (utc_in_date(&p.host, now_ms)) {
-		*date_ddmmyy = p.host.f.date;
-		*utc_hms = p.host.f.utc_hms;
-		UNLOCK();
-		return true;
+	UNLOCK();
+	return true;
+}
+
+#if CONFIG_RTC
+void position_clock_restore(uint32_t now_ms)
+{
+	uint32_t date, time;
+	int64_t seconds;
+	hal_rtc_result_t result = board.rtc != NULL && board.rtc->read != NULL ?
+		board.rtc->read(&date, &time) : HAL_RTC_ERROR;
+	LOCK();
+	if (result == HAL_RTC_VALID && utc_from_fields(date, time, &seconds)) {
+		if (!p.clock_valid) {
+			p.clock_seconds = seconds;
+			p.clock_ms = now_ms;
+			p.clock_valid = true;
+		}
+		p.rtc_status = POSITION_RTC_READY;
+	} else {
+		p.rtc_status = result == HAL_RTC_UNSET ? POSITION_RTC_UNSET : POSITION_RTC_ERROR;
+	}
+	UNLOCK();
+}
+
+uint8_t position_rtc_status(void)
+{
+	LOCK();
+	uint8_t status = p.rtc_status;
+	UNLOCK();
+	return status;
+}
+#endif
+
+void position_clock_tick(uint32_t now_ms)
+{
+	LOCK();
+	clock_advance(now_ms);
+#if CONFIG_RTC
+	bool write = p.clock_valid && p.rtc_dirty &&
+		(p.rtc_force || !p.rtc_attempted ||
+		 (uint32_t)(now_ms - p.rtc_attempt_ms) >= (p.rtc_status == POSITION_RTC_ERROR ? 5000u : 60000u));
+	int64_t seconds = p.clock_seconds;
+	uint32_t generation = p.rtc_generation;
+	if (write) {
+		p.rtc_force = false;
+		p.rtc_attempted = true;
+		p.rtc_attempt_ms = now_ms;
 	}
 #endif
 	UNLOCK();
-	return false;
+#if CONFIG_RTC
+	if (write) {
+		uint32_t date, time;
+		bool ok = utc_to_fields(seconds, &date, &time) && board.rtc != NULL && board.rtc->write != NULL &&
+			board.rtc->write(date, time);
+		LOCK();
+		p.rtc_status = ok ? POSITION_RTC_READY : POSITION_RTC_ERROR;
+		if (ok && p.rtc_generation == generation)
+			p.rtc_dirty = false;
+		UNLOCK();
+	}
+#endif
 }
 #endif
 
@@ -397,6 +493,11 @@ void position_nmea(const char *s, size_t n, bool gps, uint32_t now_ms)
 	if (!pos && !(CONFIG_GPS_SKY && gps)) {
 		return;
 	}
+#if CONFIG_SATELLITE_TLE
+	int64_t nmea_seconds = 0;
+	bool nmea_utc = pos && x.kind == NMEA_RMC && x.date_valid && x.utc_valid &&
+			utc_from_fields(x.date, x.utc_hms, &nmea_seconds);
+#endif
 	LOCK();
 #if CONFIG_GPS
 	if (gps && p.gps_off) {
@@ -439,6 +540,35 @@ void position_nmea(const char *s, size_t n, bool gps, uint32_t now_ms)
 		f->utc_time_valid = true;
 		f->utc_time_ms = now_ms;
 	}
+#if CONFIG_SATELLITE_TLE
+	if (nmea_utc) {
+		bool use = true;
+#if CONFIG_GPS && CONFIG_POSITION_HOST
+		if (!gps && !p.gps_off && p.gps_clock_valid &&
+		    (int32_t)(now_ms - p.gps_clock_ms) < (int32_t)POSITION_STALE_MS)
+			use = false;
+#endif
+		if (use) {
+			p.clock_seconds = nmea_seconds;
+			p.clock_ms = now_ms;
+			p.clock_valid = true;
+#if CONFIG_RTC
+			p.rtc_dirty = true;
+			p.rtc_generation++;
+			if (!p.rtc_source_seen) {
+				p.rtc_force = true;
+				p.rtc_source_seen = true;
+			}
+#endif
+#if CONFIG_GPS && CONFIG_POSITION_HOST
+			if (gps) {
+				p.gps_clock_valid = true;
+				p.gps_clock_ms = now_ms;
+			}
+#endif
+		}
+	}
+#endif
 	if (!x.fix) {
 		f->valid = false;
 	} else {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 pumatrax
 // The automated UI checks of docs/ux/usability-tests.md 2, in the host simulator:
 // - press budgets: each task flow of docs/ux/task-flows.md as a script on the reference key maps, at most its budget
 //   (impossible on a key map that should have it = failure);
@@ -122,6 +123,18 @@ static const flow_t flows[] = {
 	  "screen=satellite-passes shows=No_passes_in_next_24h", 1, false },
 	{ "Satellite pass list opens from Tools", "", "ok 6 9",
 	  "screen=satellite-passes shows=Next_passes shows=NOAA_19 shows=0:14", 13, false },
+	{ "A pass shows Now at AOS", "ok 6 9", "satnow",
+	  "screen=satellite-passes shows=Now shows=36\x83", 0, false },
+	{ "An ended pass does not show its old time or elevation", "ok 6 9", "satpending",
+	  "screen=satellite-passes shows=--:-- hides=0:14 hides=36\x83", 0, false },
+	{ "The next pass replaces the ended pass in place", "ok 6 9 down satpending", "satnext",
+	  "screen=satellite-passes focus=NOAA_19 shows=2:52 shows=22\x83", 0, false },
+	{ "Removing an earlier pass keeps the selected satellite", "ok 6 9 down", "satremove",
+	  "screen=satellite-passes focus=NOAA_19 hides=ISS", 0, false },
+	{ "Removing the selected pass selects the next satellite", "ok 6 9", "satremove",
+	  "screen=satellite-passes focus=NOAA_19 hides=ISS", 0, false },
+	{ "Pass list stays visible without a periodic rescan", "satrefresh ok 6 9 down", "wait:125000",
+	  "screen=satellite-passes focus=NOAA_19 hides=Predicting_passes", 0, false },
 	{ "Satellite TLE editor opens line 1", "", "ok 6 9 ok ctx",
 	  "screen=satellite-tle-text shows=1_ABC", 14, false },
 	{ "Satellite TLE editor cancels an empty line", "", "ok 6 9 ok ctx back",
@@ -1318,6 +1331,12 @@ static const flow_t flows[] = {
 	  "screen=home shows=TX_APRS shows=SENDING hides=144.390 hides=0:00 hides=left_of", 0, false },
 	{ "A APRS RF returns to the channel", "aprstx", "aprsend",
 	  "screen=home hides=TX_APRS hides=SENDING", 0, false },
+	{ "A KISS packet has its own TX pill", "", "packettx",
+	  "screen=home shows=TX_PACKET hides=TX_APRS shows=SENDING", 0, false },
+	{ "A KISS packet returns to the channel", "packettx", "aprsend",
+	  "screen=home hides=TX_PACKET hides=SENDING", 0, false },
+	{ "A beacon after a KISS packet shows APRS", "packettx aprsend", "aprstx",
+	  "screen=home shows=TX_APRS hides=TX_PACKET", 0, false },
 	{ "A send position now", "", "ok 6 8 1", "aprs_sent=1 toast=Sending_position", 4, false },
 	{ "A send without a callsign", "aprs:nocall", "ok 6 8 1", "aprs_sent=0 toast=Set_your_callsign", 4, false },
 	{ "A beacons on", "", "ok 6 8 2", "aprs_auto=1 toast=Beacons_on", 4, false },
@@ -1362,6 +1381,15 @@ static const flow_t flows[] = {
 	{ "L save GPS without a fix", "ok 7 5 down down down down", "ok", "toast=No_current_GPS_fix focus=Save_GPS_position", 1, false },
 #endif
 	{ "L fixed position page", "ok 7 5 down down", "ok", "screen=fixed-pos", 1, false },
+	{ "L fixed altitude", "ok 7 5 down down ok", "3 1 5 ok", "pos_alt=15", 4, false },
+	{ "L fixed altitude below sea level", "ok 7 5 down down ok", "3 1 5 down ok", "pos_alt=-15", 5, false },
+#if CONFIG_SATELLITE_TLE
+	{ "L UTC requires both fields", "ok 7 5 down down ok", "4 0 6 1 2 2 6 ok", "utc_valid=0", 8, false },
+	{ "L set UTC", "ok 7 5 down down ok", "4 0 6 1 2 2 6 ok 5 1 2 3 4 5 6 ok",
+	  "utc_valid=1 utc_date=61226 utc_time=123456", 16, false },
+	{ "L invalid UTC date", "ok 7 5 down down ok", "4 3 1 0 2 2 6 ok",
+	  "utc_valid=0 toast=Invalid_date_or_time", 8, false },
+#endif
 	{ "L no fixed position yet", "ok 7 5 down down", "ok", "shows=Not_set", 1, false },
 	{ "L fixed position found by latitude", "", "5 2 8 4 8 8 3 3", "shows=Fixed_position", 8, false },
 	{ "L latitude while typed", "ok 7 5 down down ok", "1 3 3 7 4", "shows=33.74 pos_lat=0", 5, false },
@@ -1377,10 +1405,14 @@ static const flow_t flows[] = {
 #if CONFIG_GPS_SKY
 	// Tools > Position's pages (CONFIG_GPS_SKY, ui_gps.c): Up / Down or the digits turn them
 	{ "G GPS status page", "", "ok 6 2", "shows=3D_Fix", 3, false },
+	{ "G computer position", "computer:fix", "ok 6 2", "screen=gps shows=Computer shows=42.360100", 3, false },
+	{ "G computer without fix", "computer:waiting", "ok 6 2", "screen=gps shows=Computer shows=No_fix_yet", 3, false },
+	{ "G computer has no board sky data", "computer:fix ok 6 2", "down", "shows=No_satellite_data", 1, false },
 	{ "G GPS sky page", "ok 6 2", "down", "screen=gps shows=Sky", 1, false },
 	{ "G GPS signal page", "ok 6 2", "3", "shows=9_of_14_in_the_fix", 1, false },
 	{ "G GPS grid page", "ok 6 2", "4", "shows=FN42li", 1, false },
 	{ "G GPS pages wrap", "ok 6 2", "up down", "shows=Status", 2, false },
+#endif
 	{ "A KISS on USB", "ok 6 8", APRS_PK_UP "up up up up ok", "aprs_kiss=1", 5 + APRS_PK_UP_N, false },
 #if CONFIG_PACKET_TNC
 	// KISS mode (the row above SSID, aprs.md 9.2): a mode of the KISS TNC, so it waits for KISS on USB

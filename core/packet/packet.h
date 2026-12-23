@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 pumatrax
 // The packet layer (docs/spec/packet.md): AX.25 frames between the air, the host's KISS port and the protocols that use
 // them. It owns the frame queue, the transmission the radio core keys (packet_tx_*), the receive path (the AFSK
 // demodulator on the FM receive audio, packet_rx_*) and the KISS bytes for the host (packet_host_*). Its clients are
@@ -60,6 +61,7 @@ typedef enum {
 // A transmission for the radio core: the tones stay valid until packet_tx_done
 typedef struct {
 	uint32_t hz;
+	packet_src_t source;
 	bool narrow;
 	uint8_t level;
 	uint8_t power;		// as packet_src_cfg_t.power: packet_job_power

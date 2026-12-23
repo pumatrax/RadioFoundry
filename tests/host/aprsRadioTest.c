@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 pumatrax
 // APRS through the radio core (docs/spec/aprs.md 6, 7, 9): the engine (core/aprs/aprs.c) and radio_sm.c's APRS block
 // in an FM-only build, against a fake board with an AFSK transmitter whose tones are decoded back to AX.25 frames.
 // Defaults (nothing sent), the amateur and callsign rules, beacon triggers and the hard minimum, CSMA on a busy
@@ -922,9 +923,9 @@ static void test_tx_power(void)
 	CHECK(aprs_send_now());
 	CHECK(wait_start(1, 5000));
 	CHECK(hw.tx_power == 0);
-	CHECK(sm.view.aprs_tx && sm.view.state == RS_TX);
+	CHECK(sm.view.aprs_tx && !sm.view.packet_tnc_tx && sm.view.state == RS_TX);
 	wait_idle();
-	CHECK(!sm.view.aprs_tx);
+	CHECK(!sm.view.aprs_tx && !sm.view.packet_tnc_tx);
 	req(RREQ_POWER, 1);		// temporary: H
 	CHECK(sm.view.power == 1 && sm.view.temporary);
 	run(6000);			// past the 5 s "send now" repeat guard
@@ -1315,8 +1316,10 @@ static void test_packet_no_retune_slot(void)
 	t0 = now;
 	int starts = hw.starts;
 	CHECK(host_frame(frame, n, now) && wait_start(starts + 1, 5000));
+	CHECK(sm.view.aprs_tx && sm.view.packet_tnc_tx && sm.view.state == RS_TX);
 	uint32_t slow_start = now - t0;
 	wait_idle();
+	CHECK(!sm.view.aprs_tx && !sm.view.packet_tnc_tx);
 	(void)fast;
 	CHECK(slow_start >= 250u);
 	// fast covers the whole send; the start alone with SLOTTIME 1 is within a few polls
@@ -1326,6 +1329,14 @@ static void test_packet_no_retune_slot(void)
 	CHECK(host_frame(frame, n, now) && wait_start(starts + 1, 5000));
 	CHECK(now - t0 <= 100u && slow_start >= now - t0 + 150u);
 	wait_idle();
+	starts = hw.starts;
+	CHECK(host_frame(frame, n, now) && wait_start(starts + 1, 5000));
+	CHECK(sm.view.aprs_tx && sm.view.packet_tnc_tx);
+	req(RREQ_PTT, 1);
+	run(30);
+	CHECK(!sm.view.aprs_tx && !sm.view.packet_tnc_tx);
+	req(RREQ_PTT, 0);
+	run(1000);
 }
 
 // A carrier on the channel holds the job, while the channel's receive (and the demodulator) keep running; the job goes
@@ -3014,14 +3025,14 @@ static void test_rx_board_frames(void)
 	reset();	// may stop a path the last test left running
 	memset(&brx, 0, sizeof(brx));
 	memset(&bfr, 0, sizeof(bfr));
-	CHECK(aprs_can_receive());
+	CHECK(packet_can_receive());
 	chan.rx_hz = chan.tx_hz = APRS_HZ;
 	settings_init();
 	radio_sm_init(&sm, now);
 	strcpy(cp_name, "Q1TST");
 	configure(60, false);
 	run(200);
-	CHECK(aprs_rx_listening() && brx.starts == 1);
+	CHECK(packet_rx_listening() && brx.starts == 1);
 	put_frame("Q1ABC-9>APRS,WIDE2-1:!4903.50N/07201.75W-Board TNC");
 	run(100);
 	aprs_station_t st;
@@ -3035,7 +3046,7 @@ static void test_rx_board_frames(void)
 	c.rx_on = false;
 	aprs_set_cfg(&c, now);
 	run(200);
-	CHECK(!aprs_rx_listening() && brx.stops == 1);
+	CHECK(!packet_rx_listening() && brx.stops == 1);
 	int reads = bfr.reads;
 	put_frame("Q1XYZ>APRS:>status");
 	run(500);

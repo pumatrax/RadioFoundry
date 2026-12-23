@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 pumatrax -->
 
 # TCP services on the USB network link
 
@@ -65,6 +66,12 @@ APRS-IS client is logged in), `core/net/net.c` takes the frames instead, one who
 else to the KISS client. `net.c` takes a frame only while the receivers have room for the longest one (every byte
 escaped), so nothing is dropped for want of TCP buffer; the ring holds the rest. The host link leaves the output
 alone meanwhile (`hostlink.c`), and a frame the host link has begun is finished on the serial port first.
+The packet layer has one output for the host: frames in a ring (packet.md 7: received packets on RX builds,
+SetHardware 'G' lines for APRS-IS). The host link sends them KISS encoded to the serial or UDP port. While a TCP
+service takes it (`net_tnc_taken`: a KISS client is connected and the APRS KISS setting is on, or the APRS-IS client
+is logged in), `core/net/net.c` takes whole frames with `packet_host_frame_take` and routes 'G' lines to APRS-IS when
+it is logged in, everything else to the KISS client. It pulls only while the receivers have room for a whole frame
+(every byte escaped). A frame already begun on the serial port must finish there first.
 
 ## 4. KISS over TCP (port 8001)
 
