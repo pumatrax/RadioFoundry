@@ -15,9 +15,9 @@
 // it is written, and a second pass checks them all; a failed or interrupted install is resumed by running it again
 // (only what still differs is written).
 
-import { h, t, HOME, notice, button, panel, progressBar, logBox, download, filePicker, localTime, partNames, spinner } from "./dom.js";
+import { h, t, HOME, notice, button, panel, progressBar, logBox, download, filePicker, localTime, partNames, spinner, keyedError } from "./dom.js";
 import { hex, sha256, sleep } from "./bytes.js";
-import { SerialStream, Link, CableError, probe, serialSupported, serialApi, knownRadioPort, grantedPorts, returnedPorts, CABLES } from "./link.js";
+import { SerialStream, Link, CableError, probe, serialSupported, choosePort, knownRadioPort, grantedPorts, returnedPorts, CABLES } from "./link.js";
 import { Stub, stubImages, univForBoard, StubError, DONE_LED, MEM, RX2_F, ROM_REPEAT, SECTOR, hasRomFlag, keepWriting, romFlagSector } from "./stub.js";
 import * as c7 from "./c7000.js";
 import { nandSize } from "./nandparts.js";
@@ -39,9 +39,13 @@ import { errorNotice, reportLine, reportButton } from "../report.js";
 import * as diag from "../diag.js";
 import { fromSerialInfo, isCh340 } from "./adapter.js";
 import * as crumbs from "./trail.js";
+import { stampedImage } from "./stamp.js";
 
 const CH340 = 0x1A86;
 const ROM_WAIT = 180000;		// how long the page listens for the boot ROM per try
+// how long the page goes on listening once the radio restarted during a load: a radio switched off can greet on power
+// it draws through some cables, and restarts at the load (#1802), until the user switches it on
+export const connectLimits = { restartWait: 60000 };
 const BOOT_MS = 9000;			// a soft reset to RadioFoundry answering its debug link (bench 2026-10-15: 8-9 s)
 const CYCLE_WAIT_MS = 180000;	// the user switching the radio off and on after an update mode install, then its boot
 
@@ -72,7 +76,7 @@ const stockRadio = () => !!CONSOLES[flash().stock_console];
 // power-on (stuck), so the page looks for it when nothing else answers; baofeng, the Baofeng updater (bfloader.js),
 // entered only with the keys held, which erases the whole application area. Neither loader is ever written.
 const LOADERS = {
-	iap: { stuck: true, make: (c) => new Iap(c.stream, { log: (l) => c.log.add(l), firstStage: flash().first_stage,
+	iap: { stuck: true, make: (c) => new Iap(c.stream, { log: (l) => c.log.add(l), bl2: flash().bl2,
 		protect: C().boards[boardId()].protect }) },
 	baofeng: { stuck: false, make: (c) => new BfLoader(c.stream, { log: (l) => c.log.add(l), id: C().boards[boardId()].bootloader_id,
 		appMax: C().app_end - C().app_start, appStart: C().app_start, protect: C().boards[boardId()].protect }) },
@@ -87,8 +91,8 @@ const hasLed = () => flash().led_hints !== false && Object.values(ledFor(C(), bo
 // first (PASS, docs/spec/rx2-link.md 4.2), whose board the radio entry names (flash.via)
 const bridged = () => !!C().boards[boardId()].stub_board?.bridge;
 const answersAs = () => (bridged() ? ctx.fb().boards[S().radio.flash.via] : S().board).debuglink_names;
-const BRIDGE_ROM_WAIT = 70000;		// the second SoC's first stage offers for about a minute
-const BRIDGE_LISTEN_MS = 800;		// its first stage greets more often than this; a stub left from an earlier run is silent
+const BRIDGE_ROM_WAIT = 70000;		// the second SoC's BL2 offers for about a minute
+const BRIDGE_LISTEN_MS = 800;		// its BL2 greets more often than this; a stub left from an earlier run is silent
 // A radio's own update-mode texts where en.json has them (flash.help.s.iap_<radio id>: what its screen shows), else
 // the common ones. A second SoC's are its radio's
 const iapSuffix = (radio) => {
@@ -301,12 +305,12 @@ async function openCable(any = false) {
 	const c = session();
 	if (c.stream) return c.stream;
 	if (S().fakeC7) return (c.stream = S().fakeC7.stream);
-	if (!serialSupported()) throw new Error(t("flash.err.no_serial"));
+	if (!serialSupported()) throw keyedError("flash.err.no_serial");
 	// no chooser for a cable granted before: the one where this radio answers as RadioFoundry, else the only one plugged
 	// in (the radio may be off or on its original firmware: the connect step finds out)
 	const known = any ? null : await knownRadioPort(CABLES, (p) => answersAs().includes(p.board));
 	const granted = any || known ? [] : await grantedPorts(CABLES);
-	const port = known?.port || (granted.length === 1 ? granted[0] : await serialApi().requestPort(any ? {} : { filters: CABLES }));
+	const port = known?.port || (granted.length === 1 ? granted[0] : await choosePort(any ? {} : { filters: CABLES }));
 	c.portInfo = port.getInfo();
 	ctx.useAdapter?.(fromSerialInfo(c.portInfo));
 	c.stream = known?.stream || await SerialStream.open(port);
@@ -564,7 +568,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 		await passThrough(main);
 	};
 
-	// The first SoC's stub (main) passes the cable to the second, whose RadioFoundry starts its first stage; that takes the
+	// The first SoC's stub (main) passes the cable to the second, whose RadioFoundry starts its BL2; that takes the
 	// stub as the boot ROM would. A second SoC still in a stub from an earlier visit answers at once instead
 	const passThrough = async (main) => {
 		show({ led: "off", screen: "loader" }, h("p", { class: "c7-big" }, t("flash.second.bridge.asking")));
@@ -593,7 +597,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 	};
 
 	// A radio with a stock console or an update mode that is not RadioFoundry: the original firmware answers its debug console
-	// (the stub goes in through it), or nothing answers (update mode, or the first stage's power-on window for a RadioFoundry
+	// (the stub goes in through it), or nothing answers (update mode, or the BL2's power-on window for a RadioFoundry
 	// that does not answer)
 	// A radio with two SoCs leaves for update mode with its main SoC's NAND pages read (Iap.whose), while its application
 	// still answers on the cable: only it can say which loader is the main SoC's (iapBothView). The read silences a stock
@@ -713,6 +717,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 	// on: the radio may still be on (the off step is listed here)
 	const listen = async (why, on) => {
 		abort?.abort();
+		if (!c.stream) return cableStep({ text: t("flash.c7.connect.lost") });	// a cable fault dropped it: chosen again
 		const ac = (abort = new AbortController());
 		const t0 = Date.now();
 		const hints = h("div");
@@ -738,11 +743,28 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			h("p", {}, t(noScreen() ? "flash.c7.connect.no_keys_dark" : hasLed() ? "flash.c7.connect.no_keys" : "flash.c7.connect.no_keys_noled")), simPower(), h("p", { class: "small" }, clock), hints, slowNote());
 		act(button(t("flash.c7.connect.cancel"), () => { ac.abort(); clearInterval(tick); cableStep(); }, { quiet: true }));
 		const stub = mkStub();
+		// the radio restarted during the load: the page answers the new greeting and loads again, with this step and its
+		// instruction to switch the radio on still on screen
+		let firstRestart = 0;
+		const romRestarted = async () => {
+			const now = Date.now();
+			firstRestart ||= now;
+			diag.note("boot ROM restarted during the load", { after: now - firstRestart });
+			if (now - firstRestart >= connectLimits.restartWait) {
+				clearInterval(tick);
+				return failed(() => romFailed(heard(), notice(t("flash.c7.connect.rom_restarts"), "bad"), reportLine()));
+			}
+			hints.replaceChildren(notice(t("flash.c7.connect.rom_restarted"), "info"));
+			return attempt(true);
+		};
+		const attempt = async (greeted = false) => {
+			const wait = Math.max(5000, t0 + ROM_WAIT - Date.now()), restartsUntil = firstRestart + connectLimits.restartWait;
+			const { answered } = await stub.waitForRom(wait, { signal: ac.signal, repeat: ROM_REPEAT, greeted, restartsUntil });
+			if (gone()) return clearInterval(tick);
+			await load(stub, { answered, held: () => clearInterval(tick), onRestart: romRestarted, signal: ac.signal });
+		};
 		try {
-			const { answered } = await stub.waitForRom(ROM_WAIT, { signal: ac.signal, repeat: ROM_REPEAT });
-			clearInterval(tick);
-			if (gone()) return;
-			await load(stub, { answered });
+			await attempt();
 		} catch (e) {
 			clearInterval(tick);
 			if (ac.signal.aborted && e.message === "stopped") return;
@@ -754,7 +776,8 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			// its greeting and sign-off came in as other bytes: the cable reads the line wrong, and so a try again
 			// with the cable as it is can't go better either
 			if (e?.code === "rom-garbled" && !cableTrouble()) return cableFaulty({ code: "rom_garbled", bytes: got?.bytes ?? 0, errors: got?.errors ?? 0 });
-			failed(() => romFailed(got, notice(t(e?.code === "rom-booted" ? "flash.c7.connect.rom_booted" : "flash.c7.connect.no_rom"), "bad"), reportLine()));
+			failed(() => romFailed(got, notice(t({ "rom-booted": "flash.c7.connect.rom_booted", "rom-restarts": "flash.c7.connect.rom_restarts" }[e?.code]
+				|| "flash.c7.connect.no_rom"), "bad"), reportLine()));
 		}
 	};
 	// The bytes and line errors (breaks, framing errors) the cable's port counted, or null for a port that doesn't count
@@ -795,18 +818,34 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 				h("li", {}, t("flash.c7.connect.hint_battery")), ch340 ? h("li", {}, t("flash.c7.connect.hint_ch340")) : null));
 	};
 
-	// answered: an answer sent ahead (waitForRom repeat) reached the boot ROM already; bridge: the second SoC's first stage,
-	// through the first SoC's stub
-	const load = async (stub, { answered = false, bridge = false } = {}) => {
+	// answered: an answer sent ahead (waitForRom repeat) reached the boot ROM already; bridge: the second SoC's BL2,
+	// through the first SoC's stub. held (from the listening step): that step stays on screen until the ROM took the
+	// first block, since a radio switched off can greet too (#1802); held() is called as this one replaces it.
+	// onRestart(): the radio restarted before that, and the listening step goes on. signal: that step's Cancel, on screen
+	// as long as the step is; a load it stopped draws nothing and goes no further
+	const load = async (stub, { answered = false, bridge = false, held = null, onRestart = null, signal = null } = {}) => {
 		const prog = progressBar();
-		show({ led: "off", screen: "off" }, h("p", { class: "c7-big" }, h("b", {}, t("flash.c7.connect.rom_found"))), prog.el);
+		const draw = () => {
+			held?.();
+			held = null;
+			show({ led: "off", screen: "off" }, h("p", { class: "c7-big" }, h("b", {}, t("flash.c7.connect.rom_found"))), prog.el);
+		};
+		if (!held) draw();
 		try {
-			// one image for every radio, at the boot ROM's address (a first stage takes it there too)
+			// one image for every radio, at the boot ROM's address (a BL2 takes it there too)
 			const st = await stubs();
-			await stub.loadThroughRom(await boardStub(), st.load, (d, n) => prog.set(d, n, t("flash.c7.connect.loader")), { answered });
+			await stub.loadThroughRom(await boardStub(), st.load, (d, n) => {
+				if (held && signal?.aborted) throw new StubError("stopped");
+				if (held) draw();
+				prog.set(d, n, t("flash.c7.connect.loader"));
+			}, { answered });
+			if (held) draw();
 			c.how = bridge ? "bridge" : answered ? "rom-slow" : "rom";
 			await ready(t(bridge ? "flash.second.bridge.found" : "flash.c7.connect.found_rom"), stub);
 		} catch (e) {
+			if (held && signal?.aborted) return held();
+			if (e?.code === "rom-restarted" && held && onRestart && !gone()) return onRestart();
+			if (held) draw();
 			if (!bridge) return failed(() => romFailed(null, errorNotice(t("flash.c7.connect.load_failed", { error: ctx.errorText(e) }))));
 			await endPass({ restart: false });
 			show({ led: "off", screen: "off" }, errorNotice(t("flash.c7.connect.load_failed", { error: ctx.errorText(e) })));
@@ -1562,9 +1601,11 @@ function writeOne() {
 	if (vd && !writable(vd)) return panel(t("flash.write.title"), routes.variantStop(vd));
 	let start, data;
 	try {
-		// an image that starts with a first stage: the application alone would be written over it
-		if (flash().first_stage) checkInstallImage(fw.image, flash().first_stage);
-		[start, data] = c7.target(C(), boardId(), fw.image, d.mode === "write" ? d.slot : null);
+		// an image that starts with a BL2: the application alone would be written over it
+		// the radio's model in the image stamp; RadioFoundry running on the cable keeps its own
+		const image = stampedImage(S(), fw, { running: c.rfoundry?.version?.model }).image;
+		if (flash().bl2) checkInstallImage(image, flash().bl2);
+		[start, data] = c7.target(C(), boardId(), image, d.mode === "write" ? d.slot : null);
 	} catch (e) {
 		return panel(t("flash.write.title"), errorNotice(ctx.errorText(e)));
 	}
@@ -1893,7 +1934,8 @@ export function mapOffer(c) {
 function backupDoneView() {
 	const c = session();
 	const out = h("div", { class: "flasher" });
-	const go = (task) => () => {
+	const go = (task) => async () => {
+		await dropC7();	// the next task opens the port itself
 		S().c7 = null;
 		S().task = task;
 		S().step = 0;
