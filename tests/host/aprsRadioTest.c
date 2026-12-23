@@ -2666,6 +2666,7 @@ static void mute_case(bool hook)
 	hw.noise_on_aprs = 30;	// a carrier on 144.390
 	run(200);
 	CHECK(spk_on && !spk_muted && packet_rx_listening());	// off by default: plays as before
+	CHECK(sm.view.state == RS_RX && radio_view_wakes(&sm.view));	// and lights the screen
 	aprs_cfg_t c;
 	aprs_get_cfg(&c);
 	c.mute = true;
@@ -2673,8 +2674,10 @@ static void mute_case(bool hook)
 	run(100);
 	CHECK(packet_rx_listening());
 	CHECK(hook ? spk_on && spk_muted : !spk_on);
+	CHECK(sm.view.state == RS_RX && !radio_view_wakes(&sm.view));	// nothing to hear: the screen stays as it is
 	req(RREQ_MONITOR, 1);
 	CHECK(spk_on && !spk_muted);
+	CHECK(sm.view.state == RS_RX && radio_view_wakes(&sm.view));
 	req(RREQ_MONITOR, 0);
 	run(100);
 	CHECK(hook ? spk_on && spk_muted : !spk_on);
@@ -2698,6 +2701,9 @@ static void mute_case(bool hook)
 	req(RREQ_MONITOR, 1);
 	CHECK(hw.rx_hz == CH2_HZ && spk_on && !spk_muted);
 	req(RREQ_MONITOR, 0);
+	sm.view.state = RS_RX;	// a call there lights the screen
+	CHECK(radio_view_wakes(&sm.view));
+	sm.view.state = RS_IDLE;
 	c.mute = false;
 	aprs_set_cfg(&c, now);
 	fake_tap.caps = 0;
