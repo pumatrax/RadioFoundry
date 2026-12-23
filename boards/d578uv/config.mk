@@ -41,6 +41,9 @@ CONFIG_BT ?= y
 # it takes about 11.6 KB (the demodulator, the station list and the 2 KB sample ring) and about 6.4 KB is free. With
 # DMR off it fits with about 3.9 KB to spare, so it stays off there too unless asked for
 CONFIG_APRS_RX ?= n
+# The KISS TNC (docs/spec/packet.md 5) doesn't fit beside DMR either: its queue, tone buffer and host ring take about
+# 2.6 KB more RAM than APRS alone, and the build is about 2.5 KB short with it. Without APRS receive it could only send
+CONFIG_PACKET_TNC ?= n
 # USRP needs PCM both ways (below)
 CONFIG_NET_USRP ?= n
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;

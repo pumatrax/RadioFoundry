@@ -318,6 +318,10 @@ CONFIG_APRS_AFSK ?= $(if $(and $(filter y,$(CONFIG_APRS)),$(filter y,$(CONFIG_FM
 CONFIG_APRS_RX ?= $(CONFIG_APRS_AFSK)
 # APRS iGate rules, RF <-> APRS-IS through the host helper tools/aprs_gate.py (needs APRS_RX and HOSTLINK)
 CONFIG_APRS_IGATE ?= $(if $(and $(filter y,$(CONFIG_APRS_RX)),$(filter y,$(CONFIG_HOSTLINK))),y,n)
+# KISS packet mode (core/packet/packet_tnc.c, docs/spec/packet.md 5): the KISS TNC takes any AX.25 frame and sends it on
+# the selected channel, for hosts that run connected mode (PAT / Winlink, BBS, kissattach). A client of the packet layer
+# beside APRS; its setting is on the APRS page and off by default (needs APRS_AFSK)
+CONFIG_PACKET_TNC ?= $(CONFIG_APRS_AFSK)
 # P25 Phase 1 conventional (core/p25, docs/spec/p25.md): the one switch for everything P25 needs. It brings the air
 # interface (core/air: the framer, the soft modem, the shared FEC, and the board's provider behind board.air), the
 # engine and the P25 channel mode, the full-rate voice decoder and the MBE core it sits on (core/mbe). A board without
@@ -613,6 +617,11 @@ ifneq ($(call feature_on,APRS_IGATE),)
     $(error CONFIG_APRS_IGATE=y needs CONFIG_APRS_RX=y and CONFIG_HOSTLINK=y)
   endif
 endif
+ifneq ($(call feature_on,PACKET_TNC),)
+  ifeq ($(call feature_on,APRS_AFSK),)
+    $(error CONFIG_PACKET_TNC=y needs CONFIG_APRS_AFSK=y)
+  endif
+endif
 ifneq ($(call feature_on,GPS_SKY),)
   ifeq ($(call feature_on,GPS),)
     $(error CONFIG_GPS_SKY=y needs CONFIG_GPS=y)
@@ -646,6 +655,14 @@ CONFIG_BACKLIGHT_TEST := $(if $(and $(call feature_on,BENCH_DIAG),$(call part_on
 
 # Derived: the shared packet data / CSBK code is built when any data feature is on (the emergency alarm is a CSBK)
 CONFIG_DMR_DATA_CORE := $(if $(strip $(foreach f,DMR_SMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_IP_GATEWAY ZONE_SHARE CRASH_REPORT,$(call feature_on,$(f)))$(and $(call feature_on,APRS),$(call feature_on,DMR))),y,n)
+
+# Derived, never set by hand: the packet layer (core/packet, docs/spec/packet.md: AX.25, HDLC, AFSK, KISS, the frame
+# queue, the transmit job, receive and the host's KISS output) is built for its clients, APRS on FM and the KISS TNC;
+# PACKET_RX its receive path, with APRS receive
+$(foreach f,PACKET PACKET_RX,$(if $(filter-out undefined,$(origin CONFIG_$(f))),$(error CONFIG_$(f) is derived from \
+	CONFIG_APRS_AFSK and CONFIG_APRS_RX ($(origin CONFIG_$(f))): set those instead)))
+CONFIG_PACKET := $(if $(strip $(call feature_on,APRS_AFSK)$(call feature_on,PACKET_TNC)),y,n)
+CONFIG_PACKET_RX := $(if $(call feature_on,APRS_RX),y,n)
 
 # Derived: the position service (core/position) is built for the GPS and for everything that reports our position
 CONFIG_POSITION := $(if $(strip $(foreach f,GPS APRS DMR_LRRP DMR_GPS YSF,$(call feature_on,$(f)))),y,n)

@@ -379,6 +379,18 @@
 #endif
 // The shared PCM stream (core/usbaudio/audio_mux.c): a host audio session, or APRS receive from the audio tap
 #define AUDIO_MUX_BUILT			(CONFIG_NET_USRP || (CONFIG_APRS_RX && RFOUNDRY_APRS_TAP))
+// KISS packet mode (core/packet/packet_tnc.c, docs/spec/packet.md 5): any AX.25 frame from the host on the selected channel
+#ifndef CONFIG_PACKET_TNC
+#define CONFIG_PACKET_TNC		CONFIG_APRS_AFSK
+#endif
+// The packet layer (core/packet, docs/spec/packet.md) and its receive path. Derived (config/features.mk, never set by
+// hand): built for its clients, APRS on FM and the KISS TNC
+#ifndef CONFIG_PACKET
+#define CONFIG_PACKET			(CONFIG_APRS_AFSK || CONFIG_PACKET_TNC)
+#endif
+#ifndef CONFIG_PACKET_RX
+#define CONFIG_PACKET_RX		CONFIG_APRS_RX
+#endif
 // P25 Phase 1 conventional (core/p25): the one switch. Derived from it (config/features.mk, never set by hand): AIR the
 // air interface (core/air, docs/spec/air-interface.md: the framer for digital modes the core frames itself and the
 // board's provider behind board.air), IMBE the full-rate voice codec, MBE the MBE core it sits on (core/mbe).

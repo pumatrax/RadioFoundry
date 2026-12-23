@@ -276,6 +276,9 @@ typedef struct {
 // 2); app.c keeps it equal to codeplug_acceptance(), which a codeplug written by a CPS or TFTP drops
 #define SETTINGS_CP_ACCEPTED		0x01u
 #define SETTINGS_CP_RX_EXT		0x02u	// receive past the band table is on (not about the codeplug: the free bit here)
+// KISS packet mode (aprs.md 9.2, CONFIG_PACKET_TNC). aprs_flags2 has no free bit since YSF GPS took 0x80, so it is
+// stored here, where an older record reads 0, APRS mode (#1199, packet.md 10)
+#define SETTINGS_CP_APRS_PACKET		0x04u
 #define SETTINGS_T3_STUN		0x80u	// t3_stun: a stun is kept (bits 0-6 say on which system)
 #define SETTINGS_T3_KILLED		0x01u	// t3_kill: killed
 
